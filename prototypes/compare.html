@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fogland — dashboard design study</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e8e6e2; color: #242522; font: 15px/1.5 system-ui, sans-serif; }
+    main { width: min(100% - 32px, 940px); margin: 40px auto 110px; }
+    .eyebrow { font-size: 11px; letter-spacing: .16em; font-weight: 700; text-transform: uppercase; color: #555a56; }
+    h1 { font-size: clamp(24px, 4vw, 36px); line-height: 1.2; letter-spacing: -.04em; margin: 6px 0; }
+    p { margin: 6px 0 18px; color: #555a56; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0; }
+    button { font: inherit; cursor: pointer; border: 1px solid #a4a6a0; border-radius: 7px; background: transparent; color: inherit; padding: 8px 12px; }
+    button[aria-pressed="true"] { color: white; background: #242522; border-color: #242522; }
+    button:focus-visible { outline: 2px solid #235b81; outline-offset: 3px; }
+    .variant { margin: 0 0 28px; }
+    .variant[hidden] { display: none; }
+    .label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+    .label h2 { margin: 0; font-size: 19px; font-weight: 650; }
+    .label span { font-size: 12px; text-align: right; color: #555a56; }
+    .display { background: #242522; border-radius: 12px; padding: 12px; width: fit-content; max-width: 100%; }
+    .display img { display: block; width: 792px; height: auto; max-width: 100%; background: #fff; aspect-ratio: 792 / 272; }
+    .switcher { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 12px; color: #fff; background: #242522; box-shadow: 0 4px 20px #0003; max-width: calc(100% - 24px); }
+    .switcher button { color: #fff; border-color: #666; min-width: 40px; }
+    .switcher output { min-width: 165px; text-align: center; font-size: 13px; }
+    @media (max-width: 560px) { main { margin-top: 24px; } .display { padding: 6px; border-radius: 6px; } .label { align-items: start; } }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Throwaway prototype · 5.79-inch e-paper · 792 × 272</div>
+    <h1>Fogland dashboard study</h1>
+    <p>G is the original device prototype. H explores a compact rolling forecast and a simpler tide graph. All eight concepts use fictional conditions for design exploration.</p>
+    <nav class="toolbar" aria-label="Choose a dashboard variation">
+      <button data-variant="new">Latest three</button>
+      <button data-variant="all">All eight</button>
+      <button data-variant="editorial">A · Editorial</button>
+      <button data-variant="harbor">B · Harbor</button>
+      <button data-variant="minimalist">C · Minimalist</button>
+      <button data-variant="classic">D · Classic</button>
+      <button data-variant="today-split">E · Today split</button>
+      <button data-variant="today-timeline">F · Today timeline</button>
+      <button data-variant="today-coastal">G · Today + daylight</button>
+      <button data-variant="coastal-rolling">H · Coming hours</button>
+    </nav>
+    <section class="variant" data-key="editorial">
+      <div class="label"><h2>A · Coastal editorial</h2><span>Magazine-inspired</span></div>
+      <div class="display"><img src="editorial.svg" alt="Coastal editorial weather dashboard"></div>
+    </section>
+    <section class="variant" data-key="harbor">
+      <div class="label"><h2>B · Harbor station</h2><span>Tide-first instrument</span></div>
+      <div class="display"><img src="harbor.svg" alt="Harbor station weather dashboard"></div>
+    </section>
+    <section class="variant" data-key="minimalist">
+      <div class="label"><h2>C · Modern minimalist</h2><span>Typography and whitespace</span></div>
+      <div class="display"><img src="minimalist.svg" alt="Modern minimalist weather dashboard"></div>
+    </section>
+    <section class="variant" data-key="classic">
+      <div class="label"><h2>D · Classic weather station</h2><span>Familiar, information-rich</span></div>
+      <div class="display"><img src="classic.svg" alt="Classic weather station dashboard"></div>
+    </section>
+    <section class="variant" data-key="today-split">
+      <div class="label"><h2>E · Today split</h2><span>Friendly, clean, balanced</span></div>
+      <div class="display"><img src="today-split.svg" alt="Today-focused dashboard with separate weather and tide sections"></div>
+    </section>
+    <section class="variant" data-key="today-timeline">
+      <div class="label"><h2>F · Today timeline</h2><span>Weather and tides share a time axis</span></div>
+      <div class="display"><img src="today-timeline.svg" alt="Today-focused dashboard with a shared tide and weather timeline"></div>
+    </section>
+    <section class="variant" data-key="today-coastal">
+      <div class="label"><h2>G · Today + daylight</h2><span>Selected starting point</span></div>
+      <div class="display"><img src="today-coastal.svg" alt="Today-focused coastal dashboard with prominent sunrise and sunset times"></div>
+    </section>
+    <section class="variant" data-key="coastal-rolling">
+      <div class="label"><h2>H · Coming hours</h2><span>Compact forecast, larger daylight readings</span></div>
+      <div class="display"><img src="coastal-rolling.svg" alt="Compact rolling weather forecast and simplified tide graph"></div>
+    </section>
+  </main>
+  <div class="switcher" aria-label="Cycle through dashboard designs">
+    <button id="previous" aria-label="Previous design">←</button>
+    <output id="current" aria-live="polite"></output>
+    <button id="next" aria-label="Next design">→</button>
+  </div>
+  <script>
+    const keys = ['editorial', 'harbor', 'minimalist', 'classic', 'today-split', 'today-timeline', 'today-coastal', 'coastal-rolling'];
+    const latest = keys.slice(-3);
+    const labels = ['A · Coastal editorial', 'B · Harbor station', 'C · Modern minimalist', 'D · Classic weather station', 'E · Today split', 'F · Today timeline', 'G · Today + daylight', 'H · Coming hours'];
+    const buttons = [...document.querySelectorAll('[data-variant]')];
+    const variants = [...document.querySelectorAll('[data-key]')];
+    let selected = 'coastal-rolling';
+    function show(key) {
+      selected = [...keys, 'all', 'new'].includes(key) ? key : 'coastal-rolling';
+      variants.forEach(variant => { variant.hidden = selected === 'new' ? !latest.includes(variant.dataset.key) : selected !== 'all' && variant.dataset.key !== selected; });
+      buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.variant === selected)));
+      document.querySelector('#current').textContent = selected === 'all' ? 'All eight designs' : selected === 'new' ? 'Latest three designs' : labels[keys.indexOf(selected)];
+      const url = new URL(location.href);
+      url.searchParams.set('variant', selected);
+      try { history.replaceState(null, '', url); } catch {}
+    }
+    function cycle(direction) {
+      const index = keys.indexOf(selected);
+      show(keys[index < 0 ? (direction > 0 ? (selected === 'new' ? keys.length - latest.length : 0) : keys.length - 1) : (index + direction + keys.length) % keys.length]);
+    }
+    buttons.forEach(button => button.addEventListener('click', () => show(button.dataset.variant)));
+    document.querySelector('#previous').addEventListener('click', () => cycle(-1));
+    document.querySelector('#next').addEventListener('click', () => cycle(1));
+    document.addEventListener('keydown', event => {
+      if (event.target.closest('input, textarea, [contenteditable]')) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        cycle(event.key === 'ArrowLeft' ? -1 : 1);
+      }
+    });
+    show(new URLSearchParams(location.search).get('variant'));
+  </script>
+</body>
+</html>

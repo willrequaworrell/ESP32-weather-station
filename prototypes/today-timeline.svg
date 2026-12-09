@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="792" height="272" viewBox="0 0 792 272" font-family="Arial, Helvetica, sans-serif" fill="#000">
+  <title>Fogland Beach — shared weather and tide timeline concept</title>
+  <rect width="792" height="272" fill="#fff"/>
+  <defs>
+    <g id="partly" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="26" cy="20" r="12"/><path d="M26 1v5M8 20H3M44 20h5M12 6l4 4M40 6l-4 4"/><path d="M17 48h36a10 10 0 0 0 0-20 15 15 0 0 0-28-3 12 12 0 1 0-8 23Z" fill="#fff"/></g>
+    <g id="cloud" fill="#fff" stroke="#000" stroke-width="3" stroke-linejoin="round"><path d="M12 40h39a10 10 0 0 0-2-20 16 16 0 0 0-30-1A11 11 0 0 0 12 40Z"/></g>
+    <g id="moon" fill="#fff" stroke="#000" stroke-width="3" stroke-linejoin="round"><path d="M40 6a22 22 0 1 0 10 37C28 46 19 19 40 6Z"/><path d="M53 5v10M48 10h10" stroke-linecap="round"/></g>
+    <g id="wind" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round"><path d="M1 9h19a5 5 0 1 0-5-5M1 15h28a5 5 0 1 1-5 5M1 21h12"/></g>
+  </defs>
+  <rect x="0" y="0" width="244" height="272" fill="#000"/>
+
+  <g fill="#fff">
+    <text x="15" y="25" font-size="20" font-weight="700">Fogland Beach</text>
+    <text x="16" y="47" font-size="14">Wed, Dec 9 · Tiverton, RI</text>
+    <text x="10" y="124" font-size="76" font-weight="700" letter-spacing="-4">38°</text>
+    <text x="117" y="121" font-size="22" font-weight="700">F</text>
+    <text x="16" y="151" font-size="18" font-weight="700">Partly cloudy</text>
+    <text x="16" y="178" font-size="17">H <tspan font-weight="700">43°</tspan>  ·  L <tspan font-weight="700">30°</tspan></text>
+    <path d="M16 192H228" stroke="#fff" stroke-width="1.5"/>
+    <g stroke="#fff" stroke-width="2.5" stroke-linecap="round" fill="none" transform="translate(17 204)"><path d="M1 9h19a5 5 0 1 0-5-5M1 15h28a5 5 0 1 1-5 5M1 21h12"/></g>
+    <text x="59" y="224" font-size="19"><tspan font-weight="700">NW 13</tspan> mph</text>
+    <text x="16" y="258" font-size="12">Updated 10:15 AM</text>
+    <g transform="translate(178 72) scale(.85)" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="26" cy="20" r="12"/><path d="M26 1v5M8 20H3M44 20h5M12 6l4 4M40 6l-4 4"/><path d="M17 48h36a10 10 0 0 0 0-20 15 15 0 0 0-28-3 12 12 0 1 0-8 23Z" fill="#000"/></g>
+  </g>
+
+  <text x="261" y="25" font-size="18" font-weight="700">Tide</text>
+  <rect x="310" y="8" width="95" height="24" rx="12" fill="#000"/>
+  <path d="M320 23l6-8 6 8" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="339" y="25" fill="#fff" font-size="14" font-weight="700">Rising</text>
+  <text x="416" y="25" font-size="12">Predicted</text>
+  <text x="776" y="25" font-size="14" font-weight="700" text-anchor="end">10:15 AM</text>
+
+  <text x="522" y="46" font-size="12" text-anchor="middle">HIGH</text>
+  <text x="522" y="66" font-size="20" font-weight="700" text-anchor="middle">1:42 PM</text>
+  <text x="776" y="46" font-size="12" text-anchor="end">LOW</text>
+  <text x="776" y="66" font-size="20" font-weight="700" text-anchor="end">8:03 PM</text>
+  <path d="M276 126 C290 131 307 137 326 137 C358 137 379 122 409 107 L409 149H276Z" fill="#000"/>
+  <path d="M276 126 C290 131 307 137 326 137 C358 137 379 122 409 107 C451 84 487 76 522 76 C581 76 656 137 721 137 C739 137 756 133 776 126" stroke="#000" fill="none" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M276 149H776" stroke="#000" stroke-width="2"/>
+  <path d="M409 85V149" stroke="#000" stroke-width="2" stroke-dasharray="4 3"/>
+  <circle cx="409" cy="107" r="5.5" stroke="#fff" stroke-width="2"/>
+  <text x="409" y="78" font-size="12" font-weight="700" text-anchor="middle">NOW</text>
+  <rect x="276" y="157" width="500" height="8" rx="4"/>
+  <rect x="308" y="158.5" width="289" height="5" rx="2.5" fill="#fff"/>
+  <g font-size="12">
+    <text x="276" y="180">6 AM</text>
+    <text x="325" y="180">↑ 7:02 AM</text><text x="597" y="180" text-anchor="middle">↓ 4:16 PM</text><text x="776" y="180" text-anchor="end">10 PM</text>
+  </g>
+
+  <path d="M261 188H776" stroke="#000" stroke-width="1.5"/>
+  <text x="261" y="209" font-size="13" font-weight="700">Rest of today</text>
+  <g text-anchor="middle">
+    <text x="464" y="206" font-size="13">12 PM</text><use href="#partly" transform="translate(446 212) scale(.54)"/><text x="464" y="260" font-size="23" font-weight="700">42°</text>
+    <text x="557" y="206" font-size="13">3 PM</text><use href="#cloud" transform="translate(539 214) scale(.54)"/><text x="557" y="260" font-size="23" font-weight="700">40°</text>
+    <text x="651" y="206" font-size="13">6 PM</text><use href="#moon" transform="translate(632 211) scale(.57)"/><text x="651" y="260" font-size="23" font-weight="700">35°</text>
+    <text x="745" y="206" font-size="13">9 PM</text><use href="#moon" transform="translate(726 211) scale(.57)"/><text x="745" y="260" font-size="23" font-weight="700">32°</text>
+  </g>
+</svg>

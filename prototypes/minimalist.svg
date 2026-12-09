@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="792" height="272" viewBox="0 0 792 272" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" xml:space="preserve" fill="#000" text-rendering="geometricPrecision" shape-rendering="crispEdges">
+  <title>Fogland Beach weather — minimalist</title>
+  <rect width="792" height="272" fill="#fff"/>
+
+  <!-- Masthead: place left, date + freshness right -->
+  <text x="24" y="32" font-size="16" font-weight="700" letter-spacing="0.5">Fogland Beach</text>
+  <text x="768" y="32" font-size="16" text-anchor="end">Wed, Dec 9  ·  Updated 10:15 AM</text>
+
+  <!-- Weather: one giant numeral, everything else orbits it -->
+  <text x="24" y="72" font-size="22" font-weight="700">Partly cloudy</text>
+  <text x="20" y="176" font-size="112" font-weight="400" letter-spacing="-3">38°</text>
+  <text x="214" y="115" font-size="22">H <tspan font-weight="700">43°</tspan></text>
+  <text x="214" y="176" font-size="22">L <tspan font-weight="700">30°</tspan></text>
+  <text x="24" y="212" font-size="18">Wind <tspan font-weight="700">NW 13 mph</tspan>, gusts 21</text>
+
+  <!-- Tide: the day drawn as one line; dotted = already happened -->
+  <text x="372" y="72" font-size="22" font-weight="700">Tide rising<tspan dx="10" font-size="14" font-weight="400">predicted</tspan></text>
+  <path d="M372.0,186.6 L373.1,186.8 L374.3,186.9 L375.4,187.1 L376.6,187.2 L377.7,187.4 L378.9,187.5 L380.0,187.6 L381.2,187.7 L382.3,187.8 L383.5,187.9 L384.6,187.9 L385.8,187.9 L386.9,188.0 L388.1,188.0 L389.2,188.0 L390.4,188.0 L391.5,188.0 L392.7,187.9 L393.8,187.9 L395.0,187.8 L396.1,187.7 L397.3,187.7 L398.4,187.6 L399.6,187.4 L400.7,187.3 L401.9,187.2 L403.0,187.0 L404.2,186.9 L405.3,186.7 L406.5,186.5 L407.6,186.3 L408.8,186.1 L409.9,185.8 L411.1,185.6 L412.2,185.4 L413.4,185.1 L414.5,184.8 L415.7,184.5 L416.8,184.2 L418.0,183.9 L419.1,183.6 L420.3,183.3 L421.4,182.9 L422.6,182.6 L423.7,182.2 L424.9,181.8 L426.0,181.4 L427.2,181.0 L428.3,180.6 L429.5,180.2 L430.6,179.8 L431.8,179.3 L432.9,178.9 L434.1,178.4 L435.2,178.0 L436.4,177.5 L437.5,177.0 L438.6,176.5 L439.8,176.0 L440.9,175.5 L442.1,175.0 L443.2,174.5 L444.4,174.0 L445.5,173.4 L446.7,172.9 L447.8,172.4 L449.0,171.8 L450.1,171.2 L451.3,170.7 L452.4,170.1 L453.6,169.5 L454.7,168.9 L455.9,168.4 L457.0,167.8 L458.2,167.2 L459.3,166.6 L460.5,166.0 L461.6,165.4 L462.8,164.7 L463.9,164.1" fill="none" stroke="#000" stroke-width="3" stroke-dasharray="1 6" stroke-linecap="round" shape-rendering="geometricPrecision"/>
+  <path d="M463.9,164.1 L467.7,162.1 L471.5,160.0 L475.3,158.0 L479.1,155.9 L482.9,153.8 L486.7,151.8 L490.5,149.8 L494.3,147.8 L498.1,145.9 L501.9,144.0 L505.7,142.2 L509.5,140.5 L513.3,138.8 L517.1,137.3 L520.9,135.8 L524.7,134.5 L528.5,133.2 L532.3,132.1 L536.1,131.1 L539.9,130.3 L543.7,129.6 L547.5,129.0 L551.3,128.5 L555.1,128.2 L559.0,128.0 L562.8,128.0 L566.6,128.1 L570.4,128.4 L574.2,128.7 L578.0,129.2 L581.8,129.9 L585.6,130.6 L589.4,131.5 L593.2,132.5 L597.0,133.6 L600.8,134.8 L604.6,136.1 L608.4,137.5 L612.2,139.0 L616.0,140.6 L619.8,142.3 L623.6,144.0 L627.4,145.8 L631.2,147.6 L635.0,149.5 L638.8,151.5 L642.6,153.4 L646.4,155.4 L650.2,157.4 L654.0,159.4 L657.8,161.4 L661.6,163.4 L665.4,165.3 L669.2,167.2 L673.0,169.1 L676.8,170.9 L680.6,172.7 L684.4,174.4 L688.2,176.0 L692.0,177.6 L695.8,179.0 L699.6,180.4 L703.4,181.7 L707.2,182.9 L711.0,183.9 L714.8,184.9 L718.6,185.7 L722.4,186.4 L726.2,187.0 L730.0,187.4 L733.8,187.8 L737.6,187.9 L741.4,188.0 L745.2,187.9 L749.0,187.7 L752.8,187.4 L756.6,186.9 L760.4,186.3 L764.2,185.6 L768.0,184.7" fill="none" stroke="#000" stroke-width="3" stroke-linejoin="round" shape-rendering="geometricPrecision"/>
+  <circle cx="463.9" cy="164.1" r="9" fill="#fff" stroke="#fff" stroke-width="4" shape-rendering="geometricPrecision"/>
+  <circle cx="463.9" cy="164.1" r="6" fill="#000" shape-rendering="geometricPrecision"/>
+  <text x="451.9" y="154.1" font-size="14" text-anchor="end">now</text>
+  <text x="561.5" y="114" font-size="18" text-anchor="middle">High <tspan font-weight="700">1:42 PM</tspan></text>
+  <text x="372" y="212" font-size="18">Low 7:36 AM</text>
+  <text x="768" y="212" font-size="18" text-anchor="end">Low <tspan font-weight="700">8:03 PM</tspan></text>
+
+  <!-- Footer: sun on the left, tomorrow + water on the right -->
+  <rect x="24" y="229" width="744" height="2"/>
+  <text x="24" y="256" font-size="16">Sunrise <tspan font-weight="700">7:02 AM</tspan><tspan dx="18">Sunset </tspan><tspan font-weight="700">4:16 PM</tspan></text>
+  <text x="768" y="256" font-size="16" text-anchor="end">Tomorrow <tspan font-weight="700">41° / 31°</tspan>, rain<tspan dx="18">Water </tspan><tspan font-weight="700">45°F</tspan></text>
+</svg>
