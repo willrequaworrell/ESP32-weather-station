@@ -24,6 +24,11 @@ struct Dashboard {
   int fahrenheit = 0;
   std::string condition;
   Icon icon = Icon::Unavailable;
+  std::string windMph, windFrom;
+  std::string highF, lowF;
+  std::string uvPeak;
+  std::string sunrise, sunset;
+  bool sunriseTomorrow = false;
   bool timeAvailable = false;
   std::string localDateTime = "Time unavailable";
   std::array<ForecastSlot, 4> comingHours;

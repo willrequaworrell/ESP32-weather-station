@@ -51,17 +51,17 @@ int main(int argc, char** argv) {
   clock.instant = 1798768799;
   const auto morningBody = transport.body;
   transport.body = forecast("1798765200,1798768800,1798779600,1798790400,1798801200,1798812000", "0,0,0,0,0,0");
-  const auto evening = refresh(transport, clock);
-  assert(evening.comingHours[0].localTime == "9 PM");
-  assert(evening.comingHours[0].icon == Icon::PartlyCloudyNight);
-  assert(evening.comingHours[1].localTime == "Fri 12 AM");
-  assert(evening.comingHours[3].localTime == "Fri 6 AM" && evening.comingHours[3].fahrenheit == 32);
+  const auto lateForecast = refresh(transport, clock);
+  assert(lateForecast.comingHours[0].localTime == "9 PM");
+  assert(lateForecast.comingHours[0].icon == Icon::PartlyCloudyNight);
+  assert(lateForecast.comingHours[1].localTime == "Fri 12 AM");
+  assert(lateForecast.comingHours[3].localTime == "Fri 6 AM" && lateForecast.comingHours[3].fahrenheit == 32);
   transport.body = morningBody;
   clock.instant = 1796829300;
   transport.body.replace(transport.body.find("41.7"), 4, "null");
-  const auto partial = refresh(transport, clock);
-  assert(partial.weatherAvailable && partial.comingHours[0].icon == Icon::Unavailable);
-  assert(partial.comingHours[1].fahrenheit == 40);
+  const auto partialForecast = refresh(transport, clock);
+  assert(partialForecast.weatherAvailable && partialForecast.comingHours[0].icon == Icon::Unavailable);
+  assert(partialForecast.comingHours[1].fahrenheit == 40);
   transport.body = morningBody;
   transport.body.replace(transport.body.rfind("°F"), 3, "°C");
   const auto wrongUnits = refresh(transport, clock);
@@ -99,7 +99,91 @@ int main(int argc, char** argv) {
   assert(dashboard.timeAvailable);
   assert(dashboard.localDateTime == "Updated Wed, Dec 9 · 10:15 AM");
   std::cout << "Refresh displays normalized current weather and synchronized time\n";
+  transport.body = R"({"current_units":{"wind_speed_10m":"mp/h","wind_direction_10m":"°"},
+    "current":{"wind_speed_10m":12.6,"wind_direction_10m":292.5}})";
+  const auto wind = refresh(transport, clock);
+  assert(wind.windMph == "13" && wind.windFrom == "WNW");
+  const std::string winter = R"({
+    "current_units":{"temperature_2m":"°F","wind_speed_10m":"mp/h","wind_direction_10m":"°"},
+    "current":{"temperature_2m":37.8,"weather_code":2,"is_day":1,"wind_speed_10m":13,"wind_direction_10m":315},
+    "daily_units":{"time":"unixtime","temperature_2m_max":"°F","temperature_2m_min":"°F",
+                   "uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
+    "daily":{"time":[1796792400,1796878800],"temperature_2m_max":[42.8,39],"temperature_2m_min":[30.3,22],
+             "uv_index_max":[2,1],"sunrise":[1796817720,1796904180],
+             "sunset":[1796850960,1796937420]}})";
+  transport.body = winter.substr(0, winter.size() - 1) + morningBody.substr(currentJsonOpen.size());
+  const auto morning = refresh(transport, clock);
+  assert(morning.weatherAvailable && morning.windFrom == "NW" && morning.comingHours[0].fahrenheit == 42);
+  assert(morning.highF == "43" && morning.lowF == "30");
+  const char* risks[] = {"Low", "Low", "Low", "Moderate", "Moderate", "Moderate", "High", "High",
+                         "Very high", "Very high", "Very high", "Extreme"};
+  for (int peak = 0; peak <= 11; ++peak) {
+    transport.body = winter;
+    transport.body.replace(winter.find("[2,1]") + 1, 1, std::to_string(peak));
+    assert(refresh(transport, clock).uvPeak == std::to_string(peak) + " · " + risks[peak]);
+  }
 
+  transport.body = winter;
+  assert(morning.sunrise == "7:02 AM" && morning.sunset == "4:16 PM" && !morning.sunriseTomorrow);
+  clock.instant = 1796850959;
+  assert(!refresh(transport, clock).sunriseTomorrow);
+  clock.instant = 1796850961;
+  const auto evening = refresh(transport, clock);
+  assert(evening.sunriseTomorrow && evening.sunrise == "7:03 AM" && evening.sunset == "4:16 PM");
+  assert(evening.highF == "43" && evening.lowF == "30" && evening.uvPeak == "2 · Low");
+  clock.instant = 1796878800;
+  const auto midnight = refresh(transport, clock);
+  assert(!midnight.sunriseTomorrow && midnight.sunrise == "7:03 AM" && midnight.sunset == "4:17 PM");
+  assert(midnight.highF == "39" && midnight.lowF == "22" && midnight.uvPeak == "1 · Low");
+  clock.available = false;
+  const auto unsynced = refresh(transport, clock);
+  assert(unsynced.sunrise.empty() && unsynced.sunset.empty() && unsynced.highF.empty() && unsynced.uvPeak.empty());
+  assert(unsynced.windFrom == "NW");
+  clock.available = true;
+  clock.instant = 1793504700;
+  transport.body = R"({"daily_units":{"time":"unixtime","sunrise":"unixtime","sunset":"unixtime"},
+    "daily":{"time":[1793419200,1793505600],"sunrise":[null,1793531820],
+             "sunset":[1793482920,1793569260]}})";
+  const auto fall = refresh(transport, clock);
+  assert(fall.sunriseTomorrow && fall.sunrise == "6:17 AM" && fall.sunset == "5:42 PM");
+  for (auto instant : {1793512740, 1793512800}) {
+    clock.instant = instant;
+    const auto repeatedHour = refresh(transport, clock);
+    assert(!repeatedHour.sunriseTomorrow && repeatedHour.sunrise == "6:17 AM" && repeatedHour.sunset == "4:41 PM");
+  }
+  transport.body = R"({"daily_units":{"time":"unixtime","sunrise":"unixtime","sunset":"unixtime"},
+    "daily":{"time":[1772859600,1772946000],"sunrise":[null,1772968080],
+             "sunset":[1772923320,null]}})";
+  clock.instant = 1772945100;
+  const auto spring = refresh(transport, clock);
+  assert(spring.sunriseTomorrow && spring.sunrise == "7:08 AM");
+  for (auto instant : {1772953140, 1772953200}) {
+    clock.instant = instant;
+    const auto gap = refresh(transport, clock);
+    assert(!gap.sunriseTomorrow && gap.sunrise == "7:08 AM" && gap.sunset.empty());
+  }
+  clock.instant = 1783215900;
+  transport.body = R"({
+    "current_units":{"temperature_2m":"°F","wind_speed_10m":"mp/h","wind_direction_10m":"°"},
+    "current":{"temperature_2m":101,"weather_code":95,"is_day":0,"wind_speed_10m":105,"wind_direction_10m":337.5},
+    "daily_units":{"time":"unixtime","temperature_2m_max":"°F","temperature_2m_min":"°F",
+                   "uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
+    "daily":{"time":[1783137600,1783224000],"temperature_2m_max":[106],"temperature_2m_min":[75],
+             "uv_index_max":[9.8],"sunrise":[1783156500,1783242960],"sunset":[1783210920]}})";
+  const auto summer = refresh(transport, clock);
+  assert(summer.sunriseTomorrow && summer.sunrise == "5:16 AM" && summer.sunset == "8:22 PM");
+  assert(summer.uvPeak == "10 · Very high" && summer.windFrom == "NNW");
+  transport.body = R"({"current_units":{"wind_speed_10m":"km/h","wind_direction_10m":"°"},
+    "current":{"wind_speed_10m":10,"wind_direction_10m":360},
+    "daily_units":{"time":"unixtime","temperature_2m_max":"°C","temperature_2m_min":"°F",
+                   "uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
+    "daily":{"time":[1783137600],"temperature_2m_max":[40],"temperature_2m_min":[0],
+             "uv_index_max":[-1],"sunrise":[1783242960],"sunset":["invalid"]}})";
+  const auto partial = refresh(transport, clock);
+  assert(partial.windMph.empty() && partial.windFrom == "N" && partial.lowF == "0");
+  assert(partial.highF.empty() && partial.uvPeak.empty() && partial.sunrise.empty() && partial.sunset.empty());
+  std::cout << "Refresh selects local daily readings, wind, peak UV and daylight across sunset, midnight and DST\n";
+  clock.instant = 1796829300;
   transport.body = R"({"current":{"weather_code":2}})";
   assert(!refresh(transport, clock).weatherAvailable);
   transport.body = "not JSON";
@@ -140,11 +224,12 @@ int main(int argc, char** argv) {
   assert(refresh(transport, clock).localDateTime == "Updated Sun, Nov 1 · 1:00 AM");
   std::cout << "Refresh rejects wrong units, maps night, and handles midnight and DST\n";
 
-  if (argc == 6) {
-    preview(argv[1], dashboard);
+  if (argc == 7) {
+    preview(argv[1], morning);
     preview(argv[2], offline);
     preview(argv[3], snow);
-    preview(argv[4], evening);
-    preview(argv[5], partial);
+    preview(argv[4], lateForecast);
+    preview(argv[5], partialForecast);
+    preview(argv[6], summer);
   }
 }

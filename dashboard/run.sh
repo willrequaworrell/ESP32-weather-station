@@ -21,18 +21,20 @@ clone_at https://github.com/bblanchon/ArduinoJson.git "$build/ArduinoJson" 733bc
 
 case "${1:-}" in
   test|preview)
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
+    "$build/wifi-test"
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
       dashboard/dashboard.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
     else
       "$build/refresh-test" "$build/current.pbm" "$build/unavailable.pbm" "$build/snow.pbm" \
-        "$build/evening.pbm" "$build/partial.pbm"
+        "$build/evening.pbm" "$build/partial.pbm" "$build/summer.pbm"
       "$python" - "$build" <<'PY'
 import sys
 from pathlib import Path
 from PIL import Image
-for name in ("current", "unavailable", "snow", "evening", "partial"):
+for name in ("current", "unavailable", "snow", "evening", "partial", "summer"):
     path = Path(sys.argv[1]) / name
     image = Image.open(path.with_suffix(".pbm"))
     assert image.size == (792, 272) and image.mode == "1"
@@ -60,7 +62,7 @@ PY
     esac
     sketch="$target/dashboard"
     mkdir -p "$sketch"
-    cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} "$build/fonts.h" "$sketch/"
+    cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/{saved_wifi,legacy_wifi_config}.h "$build/fonts.h" "$sketch/"
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
     for file in EPD.cpp EPD.h EPD_Init.cpp EPD_Init.h EPDfont.h spi.cpp spi.h; do
