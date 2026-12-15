@@ -10,7 +10,7 @@ font_dir = Path("/System/Library/Fonts/Supplemental")
 characters = [chr(i) for i in range(32, 127)] + ["°", "·"]
 fonts = [("small", 14, False), ("heading", 15, True), ("condition", 20, True),
          ("temperature", 68, True), ("compactTemperature", 48, True), ("unit", 23, True),
-         ("displayTime", 30, True), ("rangeFont", 17, True)]
+         ("displayTime", 30, True), ("rangeFont", 17, True), ("daylightTime", 26, True)]
 
 with StringIO() as out:
     out.write("#pragma once\n")
@@ -37,6 +37,6 @@ with StringIO() as out:
         out.write(f"}};\nstatic const Font {name} = {{{name}Pixels, {name}Glyphs}};\n")
     atlas = out.getvalue().encode("ascii")
 
-if hashlib.sha256(atlas).hexdigest() != "f5ddd5e3535c3d1cb05db5a3215c10d750718b72a76e855c66e02b8c26a320ab":
+if hashlib.sha256(atlas).hexdigest() != "5096e82108c9b76601ac2f11089804a564cfae91bd6a36df9d53ca6e4d00c41e":
     sys.exit("Unexpected font atlas. Check macOS Arial, Arial Bold and Pillow 13.0.0 (see dashboard/README.md).")
 Path(sys.argv[1]).write_bytes(atlas)

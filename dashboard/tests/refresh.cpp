@@ -179,9 +179,9 @@ int main(int argc, char** argv) {
     "current_units":{"temperature_2m":"°F","wind_speed_10m":"mp/h","wind_direction_10m":"°"},
     "current":{"temperature_2m":37.8,"weather_code":2,"is_day":1,"wind_speed_10m":13,"wind_direction_10m":315},
     "daily_units":{"time":"unixtime","temperature_2m_max":"°F","temperature_2m_min":"°F",
-                   "uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
+                   "moon_phase":"fraction","uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
     "daily":{"time":[1796792400,1796878800],"temperature_2m_max":[42.8,39],"temperature_2m_min":[30.3,22],
-             "uv_index_max":[2,1],"sunrise":[1796817720,1796904180],
+             "moon_phase":[0,0.25],"uv_index_max":[2,1],"sunrise":[1796817720,1796904180],
              "sunset":[1796850960,1796937420]}})";
   transport.body = winter.substr(0, winter.size() - 1) + morningBody.substr(currentJsonOpen.size());
   const auto morning = refresh(transport, clock);
@@ -203,8 +203,21 @@ int main(int argc, char** argv) {
   const auto evening = refresh(transport, clock);
   assert(!evening.sunriseTomorrow && evening.sunrise == "7:02 AM" && evening.sunset == "4:16 PM");
   assert(evening.highF == "43" && evening.lowF == "30" && evening.uvPeak == "2 · Low");
+  clock.instant = 1796878799;
+  assert(refresh(transport, clock).moonPhase == 0);
   clock.instant = 1796878800;
   const auto midnight = refresh(transport, clock);
+  assert(midnight.moonPhase == 0.25);
+  for (const auto value : {"[]", "[0,null]", "[0,\"0.5\"]", "[0,-0.1]", "[0,50]"}) {
+    transport.body = winter;
+    transport.body.replace(winter.find("[0,0.25]"), 8, value);
+    const auto invalid = refresh(transport, clock);
+    assert(invalid.moonPhase < 0 && invalid.highF == "39" && invalid.sunset == "4:17 PM");
+  }
+  transport.body = winter;
+  transport.body.replace(winter.find("fraction"), 8, "%");
+  assert(refresh(transport, clock).moonPhase < 0);
+  transport.body = winter;
   assert(!midnight.sunriseTomorrow && midnight.sunrise == "7:03 AM" && midnight.sunset == "4:17 PM");
   assert(midnight.highF == "39" && midnight.lowF == "22" && midnight.uvPeak == "1 · Low");
   clock.available = false;
@@ -302,9 +315,9 @@ int main(int argc, char** argv) {
     "current_units":{"temperature_2m":"°F","wind_speed_10m":"mp/h","wind_direction_10m":"°"},
     "current":{"temperature_2m":51,"weather_code":2,"is_day":1,"wind_speed_10m":13,"wind_direction_10m":315},
     "daily_units":{"time":"unixtime","temperature_2m_max":"°F","temperature_2m_min":"°F",
-                   "uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
+                   "moon_phase":"fraction","uv_index_max":"","sunrise":"unixtime","sunset":"unixtime"},
     "daily":{"time":[1793505600],"temperature_2m_max":[56],"temperature_2m_min":[42],
-             "uv_index_max":[3],"sunrise":[1793531820],"sunset":[1793569260]},
+             "moon_phase":[0.17],"uv_index_max":[3],"sunrise":[1793531820],"sunset":[1793569260]},
     "hourly_units":{"temperature_2m":"°F","time":"unixtime"},
     "hourly":{"time":[1793552400,1793563200,1793574000,1793584800],"temperature_2m":[55,56,50,46],
               "weather_code":[2,0,3,0],"is_day":[1,1,0,0]}})";
@@ -442,6 +455,34 @@ int main(int argc, char** argv) {
   }
   assert(warning);
   std::cout << "Dashboard retains, expires and recovers independent caches; normal header is clear\n";
+  assert(combined.moonPhase > .169 && combined.moonPhase < .171);
+  auto frame = combined;
+  Bitmap image;
+  auto ink = [&](int x, int y) { return (image[(y * Width + x) / 8] & (128 >> (x % 8))) != 0; };
+  for (double phase : {0., .125, .17, .25, .375, .5, .625, .75, .875, 1.}) {
+    frame.moonPhase = phase;
+    renderDashboard(image, frame, "Fixture");
+    assert(ink(728, 246) && ink(758, 246) && !ink(727, 246) && !ink(759, 246));
+    assert(ink(731, 246) == (phase < .5 || phase == 1));
+    assert(ink(755, 246) == (phase > .5 || phase == 0));
+    assert(ink(744, 246) == (phase < .25 || phase >= .75));
+    assert(ink(752, 246) == (phase <= .125 || phase >= .75));
+  }
+  frame.moonPhase = Dashboard::MissingMoonPhase;
+  renderDashboard(image, frame, "Fixture");
+  assert(!ink(728, 246) && !ink(758, 246));
+  assert(ink(743, 246));
+  for (int col = 421; col < Width; ++col) assert(!ink(col, Height - 1));
+  for (int row = 36; row < 60; ++row)
+    for (int col = 303; col < 550; ++col) assert(!ink(col, row));
+  for (int center : {63, 165, 267, 369}) {
+    bool time = false, reading = false;
+    for (int col = center - 18; col < center + 18; ++col) {
+      time |= ink(col, 219);
+      reading |= ink(col, 240);
+    }
+    assert(time && reading);
+  }
   if (argc == 14) {
     preview(argv[1], combined);
     preview(argv[2], offline);

@@ -1,15 +1,17 @@
 #pragma once
 
 inline void drawTide(Canvas& canvas, const TidePredictions& tide) {
-  canvas.text(303, 51, "Tide forecast", heading, true);
   if (tide.status == TideStatus::Unavailable || tide.feet.empty()) {
     canvas.text(303, 98, "Tide predictions unavailable", small, true);
     return;
   }
-  canvas.text(531 - Canvas::textWidth("Next high", small) / 2, 49, "Next high", small, true);
-  canvas.text(776 - Canvas::textWidth("Next low", small), 49, "Next low", small, true);
-  canvas.text(531 - Canvas::textWidth(tide.nextHigh, condition) / 2, 73, tide.nextHigh, condition, true);
-  canvas.text(776 - Canvas::textWidth(tide.nextLow, condition), 73, tide.nextLow, condition, true);
+  const int highStart = 776 - Canvas::textWidth(tide.nextHigh, heading);
+  const int lowStart = 776 - Canvas::textWidth(tide.nextLow, heading);
+  const int keyStart = std::min(highStart, lowStart) - 12 - Canvas::textWidth("Next high tide", small);
+  canvas.text(keyStart, 51, "Next high tide", small, true);
+  canvas.text(keyStart, 70, "Next low tide", small, true);
+  canvas.text(highStart, 51, tide.nextHigh, heading, true);
+  canvas.text(lowStart, 70, tide.nextLow, heading, true);
 
   constexpr int left = 304, right = 776, baseline = 176, hours = 18;
   const int first = ((tide.now - tide.start) / 3600 - 4) * 4;

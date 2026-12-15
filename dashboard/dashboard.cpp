@@ -74,6 +74,8 @@ void readDaily(Dashboard& dashboard, JsonVariantConst daily, JsonVariantConst un
     }
     dashboard.sunrise = daylightTime(minutesIntoDate(daily["sunrise"][index], units["sunrise"], today));
     dashboard.sunset = daylightTime(minutesIntoDate(daily["sunset"][index], units["sunset"], today));
+    const auto phase = daily["moon_phase"][index];
+    if (units["moon_phase"] == "fraction" && inRange(phase, 0, 1)) dashboard.moonPhase = phase.as<double>();
     return;
   }
 }

@@ -23,16 +23,15 @@ case "${1:-}" in
   test|preview)
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
-    render_flags=()
     output="$build"
     if [[ "$1" == preview ]]; then
       case "${2:-}" in
-        '') render_flags+=(-DCOASTAL_SAMPLE_PREVIEW) ;;
+        '') : ;;
         --firmware) output="$build/firmware-preview"; mkdir -p "$output" ;;
         *) echo "Usage: $0 preview [--firmware]" >&2; exit 2 ;;
       esac
     fi
-    c++ -std=c++11 -Wall -Wextra -Werror ${render_flags[@]+"${render_flags[@]}"} -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
       dashboard/dashboard.cpp dashboard/tide.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
@@ -69,8 +68,10 @@ PY
       "$build/vendor" 453aa9ec9ccb94bc0c91c81c68eaeef851317aee
     case "${2:-}" in
       --example) target="$build/example"; config=dashboard/config.example.h ;;
+      --example-dev) target="$build/example-dev"; config=dashboard/config.example.h ;;
+      --dev) target="$build/dev"; config=dashboard/config.local.h ;;
       '') target="$build/configured"; config=dashboard/config.local.h ;;
-      *) echo "Usage: $0 build [--example]" >&2; exit 2 ;;
+      *) echo "Usage: $0 build [--example|--example-dev|--dev]" >&2; exit 2 ;;
     esac
     sketch="$target/dashboard"
     mkdir -p "$sketch"
@@ -101,5 +102,5 @@ PY
     "$cli" compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default \
       --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
     ;;
-  *) echo "Usage: $0 test|preview [--firmware]|build [--example]" >&2; exit 2 ;;
+  *) echo "Usage: $0 test|preview [--firmware]|build [--example|--example-dev|--dev]" >&2; exit 2 ;;
 esac
