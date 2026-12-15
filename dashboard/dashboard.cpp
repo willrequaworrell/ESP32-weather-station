@@ -1,5 +1,6 @@
 #include "dashboard.h"
 #include <ArduinoJson.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -7,6 +8,8 @@
 
 namespace coastal {
 namespace {
+constexpr int CurrentLifetime = 3600;
+constexpr int TideCadence = 6 * 3600;
 bool inRange(JsonVariantConst value, double minimum, double maximum) {
   return value.is<double>() && value.as<double>() >= minimum && value.as<double>() <= maximum;
 }
@@ -143,32 +146,30 @@ void readComingHours(Dashboard& dashboard, JsonVariantConst response, std::time_
     target += interval;
   }
 }
-}
-Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tides) {
+Dashboard projectWeather(const std::string& body, std::time_t now, std::time_t updatedAt) {
   Dashboard dashboard;
-  std::time_t updatedAt;
-  dashboard.timeAvailable = clock.now(updatedAt);
+  dashboard.timeAvailable = now != 0;
   std::tm local{};
   if (dashboard.timeAvailable) {
     char date[32], time[16], display[64];
-    if (localtime_r(&updatedAt, &local) &&
+    const auto stamp = updatedAt ? updatedAt : now;
+    if (localtime_r(&stamp, &local) &&
         std::strftime(date, sizeof date, "%a, %b", &local) &&
         std::strftime(time, sizeof time, "%p", &local)) {
-      std::snprintf(display, sizeof display, "Updated %s %d · %d:%02d %s", date, local.tm_mday,
+      std::snprintf(display, sizeof display, "%s%s %d · %d:%02d %s", updatedAt ? "Updated " : "", date, local.tm_mday,
                     (local.tm_hour + 11) % 12 + 1, local.tm_min, time);
       dashboard.localDateTime = display;
     } else {
       dashboard.timeAvailable = false;
     }
   }
-  if (dashboard.timeAvailable && tides) dashboard.tide = readTidePredictions(*tides, updatedAt);
-  std::string body;
-  if (!transport.fetch(body)) return dashboard;
+  if (dashboard.timeAvailable) localtime_r(&now, &local);
   JsonDocument response;
   if (deserializeJson(response, body)) return dashboard;
-  if (dashboard.timeAvailable) readComingHours(dashboard, response, updatedAt);
-  readWind(dashboard, response["current"], response["current_units"]);
+  if (dashboard.timeAvailable) readComingHours(dashboard, response, now);
   if (dashboard.timeAvailable) readDaily(dashboard, response["daily"], response["daily_units"], local);
+  if (now - updatedAt >= CurrentLifetime) return dashboard;
+  readWind(dashboard, response["current"], response["current_units"]);
   const JsonVariantConst temperature = response["current"]["temperature_2m"];
   if (!inRange(temperature, -999, 999) || response["current_units"]["temperature_2m"] != "°F") return dashboard;
   const double degrees = temperature.as<double>();
@@ -182,5 +183,86 @@ Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tide
   dashboard.icon = condition.icon;
   dashboard.weatherAvailable = true;
   return dashboard;
+}
+}
+bool Dashboard::hasWeather() const {
+  for (const auto& slot : comingHours) if (slot.temperatureAvailable) return true;
+  return weatherAvailable || !windMph.empty() || !windFrom.empty() || !highF.empty() || !lowF.empty() ||
+         !sunrise.empty() || !sunset.empty() || !uvPeak.empty();
+}
+
+const char* Dashboard::weatherWarning() const {
+  if (weatherStale) return "Weather stale";
+  if (weatherPartial) return "Weather partial";
+  return weatherAvailable ? "" : "No weather";
+}
+
+void DashboardRefresh::Retry::record(bool success, std::time_t now) {
+  after = success ? 0 : now + delay;
+  delay = success ? Initial : std::min(3600, delay * 2);
+}
+
+static bool complete(const Dashboard& data) {
+  if (!data.weatherAvailable || data.windMph.empty() || data.windFrom.empty() || data.highF.empty() ||
+      data.lowF.empty() || data.sunrise.empty() || data.sunset.empty() || data.uvPeak.empty()) return false;
+  for (const auto& slot : data.comingHours)
+    if (!slot.temperatureAvailable || slot.icon == Icon::Unavailable) return false;
+  return true;
+}
+
+void DashboardRefresh::updateWeather(WeatherTransport& transport, std::time_t now) {
+  if (weatherRetry.after ? now >= weatherRetry.after : now - weatherAt >= cadence) {
+    std::string body;
+    if (!transport.fetch(body)) body.clear();
+    const auto candidate = projectWeather(body, now, now);
+    const bool success = complete(candidate);
+    if (success || (candidate.hasWeather() && (now - weatherAt >= CurrentLifetime ||
+        !projectWeather(weather, now, weatherAt).weatherAvailable))) {
+      weather.swap(body);
+      weatherAt = now;
+    }
+    weatherRetry.record(success, now);
+  }
+}
+
+void DashboardRefresh::updateTides(TideTransport& tides, std::time_t now) {
+  if (now >= tideRetry.after && (now - tideAt >= TideCadence || !window.at(now).now)) {
+    auto candidate = readTidePredictions(tides, now);
+    const bool success = candidate.at(now).status != TideStatus::Unavailable;
+    tideRetry.record(success, now);
+    if (success) {
+      window = std::move(candidate);
+      tideAt = now;
+      if (storage) storage->save(window.encode(now));
+    }
+  }
+}
+
+unsigned DashboardRefresh::nextDisplaySeconds() const {
+  unsigned seconds = std::min(cadence, 300u);
+  for (auto deadline : {weatherAt + std::time_t(cadence), tideAt + TideCadence, weatherRetry.after, tideRetry.after})
+    if (deadline > lastClock) seconds = std::min(seconds, unsigned(deadline - lastClock));
+  return seconds;
+}
+
+Dashboard DashboardRefresh::update(WeatherTransport& transport, Clock& clock, TideTransport& tides, bool online) {
+  std::time_t now;
+  if (!clock.now(now)) return {};
+  if (now < lastClock) *this = DashboardRefresh(cadence, storage);
+  if (!lastClock && storage) tideAt = window.restore(storage->load(), now);
+  lastClock = now;
+  if (online) {
+    updateWeather(transport, now);
+    updateTides(tides, now);
+  }
+  if (!clock.now(now) || now < lastClock) return {};
+  auto result = projectWeather(weather, now, weatherAt);
+  if (result.hasWeather()) {
+    result.weatherStale = now - weatherAt >= cadence;
+    result.weatherPartial = !complete(result);
+  } else result = projectWeather({}, now, 0);
+  result.tide = window.at(now);
+  result.tideStale = result.tide.now && now - tideAt >= TideCadence;
+  return result;
 }
 }

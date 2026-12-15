@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Preferences.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
 #include "EPD.h"
@@ -16,7 +17,7 @@ constexpr unsigned HttpTimeoutMs = 10000;
 constexpr unsigned BodyDeadlineMs = 15000;
 constexpr size_t MaxBodyBytes = 4096;
 constexpr std::time_t EarliestValidTime = 1704067200;
-static_assert(config::RefreshSeconds >= 60 && config::RefreshSeconds <= 86400, "Refresh range: 60–86400 seconds");
+static_assert(config::RefreshSeconds >= 60 && config::RefreshSeconds <= 3600, "Refresh range: 60–3600 seconds");
 static_assert(config::Latitude >= -90 && config::Latitude <= 90, "Invalid latitude");
 static_assert(config::Longitude >= -180 && config::Longitude <= 180, "Invalid longitude");
 
@@ -65,6 +66,7 @@ bool httpsGet(const char* url, const char* roots, size_t limit, std::string& bod
     }
     esp_http_client_close(client);
   }
+  if (!received) Serial.printf("HTTPS failed or incomplete (status %d)\n", esp_http_client_get_status_code(client));
   esp_http_client_cleanup(client);
   return received;
 }
@@ -96,12 +98,33 @@ public:
   }
 };
 NoaaTransport tides;
-NetworkClock clock;
-OpenMeteoTransport transport(clock);
+struct PredictionStore : TideStorage {
+  std::string load() override {
+    Preferences prefs;
+    if (!prefs.begin("coastal", true)) return {};
+    const auto size = prefs.getBytesLength("predictions");
+    if (!size || size > 1024) return {};
+    std::string bytes(size, '\0');
+    if (prefs.getBytes("predictions", &bytes[0], size) != size) return {};
+    return bytes;
+  }
+  void save(const std::string& bytes) override {
+    Preferences prefs;
+    if (bytes.empty() || !prefs.begin("coastal", false) ||
+        prefs.putBytes("predictions", bytes.data(), bytes.size()) != bytes.size())
+      Serial.println("Tide cache write failed");
+  }
+};
+PredictionStore predictions;
+DashboardRefresh refreshCycle(config::RefreshSeconds, &predictions);
+NetworkClock networkClock;
+OpenMeteoTransport transport(networkClock);
 Bitmap bitmap;
 uint8_t framebuffer[EPD_W * EPD_H / 8];
 unsigned long lastRefreshStart;
 bool timeConfigured = false;
+bool wasOnline = false;
+bool hadTime = false;
 
 void connectAndSynchronize() {
   wifi.connect(radio, config::WifiNetworks);
@@ -112,7 +135,7 @@ void connectAndSynchronize() {
   }
   const auto start = millis();
   std::time_t time;
-  while (!clock.now(time) && millis() - start < ClockTimeoutMs) delay(100);
+  while (!networkClock.now(time) && millis() - start < ClockTimeoutMs) delay(100);
 }
 
 void initializePanel() {
@@ -123,16 +146,24 @@ void initializePanel() {
 }
 
 void refreshPanel() {
-  lastRefreshStart = millis();
   connectAndSynchronize();
-  const auto dashboard = refresh(transport, clock, &tides);
+  wasOnline = radio.connected();
+  Serial.println(wasOnline ? "Wi-Fi connected" : "Wi-Fi offline");
+  lastRefreshStart = millis();
+  const auto dashboard = refreshCycle.update(transport, networkClock, tides, wasOnline);
+  hadTime = dashboard.timeAvailable;
   renderDashboard(bitmap, dashboard, config::HomeLocation);
   initializePanel();
   EPD_ShowPicture(0, 0, Width, Height, bitmap.data(), WHITE);
   EPD_Display(framebuffer);
   EPD_FastUpdate();
   EPD_DeepSleep();
-  Serial.println(dashboard.weatherAvailable ? "Weather refreshed" : "Weather unavailable");
+  const auto warning = dashboard.weatherWarning();
+  Serial.println(*warning ? warning : "Weather available");
+  if (refreshCycle.weatherRetrySeconds()) Serial.printf("Weather retry in %u s from tick\n", refreshCycle.weatherRetrySeconds());
+  if (refreshCycle.tideRetrySeconds()) Serial.printf("Tide retry in %u s from tick\n", refreshCycle.tideRetrySeconds());
+  Serial.println(dashboard.tideStale ? "Tides stale" : dashboard.tide.now ? "Tides available" : "Tides unavailable");
+  Serial.println(dashboard.localDateTime.c_str());
   Serial.println(dashboard.timeAvailable ? "Clock available" : "Clock unavailable");
 }
 }
@@ -155,7 +186,13 @@ void setup() {
 }
 
 void loop() {
-  if (millis() - lastRefreshStart >= config::RefreshSeconds * 1000UL) refreshPanel();
-  else if (!radio.connected()) connectAndSynchronize();
+  if (!radio.connected()) {
+    wasOnline = false;
+    connectAndSynchronize();
+  }
+  std::time_t instant;
+  const auto elapsed = millis() - lastRefreshStart;
+  if (elapsed >= refreshCycle.nextDisplaySeconds() * 1000UL ||
+      (!wasOnline && radio.connected() && elapsed >= 30000UL) || (!hadTime && networkClock.now(instant))) refreshPanel();
   delay(100);
 }
