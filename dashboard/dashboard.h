@@ -33,6 +33,7 @@ struct Dashboard {
   std::string highF, lowF;
   std::string uvPeak;
   std::string sunrise, sunset;
+  double moonPhase = -1;
   bool sunriseTomorrow = false;
   bool timeAvailable = false;
   std::string localDateTime = "Time unavailable";
