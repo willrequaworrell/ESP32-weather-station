@@ -1,0 +1,137 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_http_client.h>
+#include <esp_log.h>
+#include "EPD.h"
+#include "config.local.h"
+#include "weather_roots.h"
+#include "dashboard.h"
+#include "render.h"
+
+namespace {
+using namespace coastal;
+constexpr unsigned WifiTimeoutMs = 15000;
+constexpr unsigned ClockTimeoutMs = 10000;
+constexpr unsigned HttpTimeoutMs = 10000;
+constexpr unsigned BodyDeadlineMs = 15000;
+constexpr size_t MaxBodyBytes = 4096;
+constexpr std::time_t EarliestValidTime = 1704067200;
+static_assert(config::RefreshSeconds >= 60 && config::RefreshSeconds <= 86400, "Refresh range: 60–86400 seconds");
+static_assert(config::Latitude >= -90 && config::Latitude <= 90, "Invalid latitude");
+static_assert(config::Longitude >= -180 && config::Longitude <= 180, "Invalid longitude");
+
+class NetworkClock : public Clock {
+public:
+  bool now(std::time_t& time) override {
+    time = std::time(nullptr);
+    return time >= EarliestValidTime;
+  }
+};
+
+class OpenMeteoTransport : public WeatherTransport {
+  NetworkClock& clock;
+public:
+  explicit OpenMeteoTransport(NetworkClock& clock) : clock(clock) {}
+  bool fetch(std::string& body) override {
+    std::time_t time;
+    if (WiFi.status() != WL_CONNECTED || !clock.now(time)) return false;
+    char url[256];
+    snprintf(url, sizeof url,
+             "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit",
+             config::Latitude, config::Longitude);
+    esp_http_client_config_t httpConfig{};
+    httpConfig.url = url;
+    httpConfig.cert_pem = WeatherRoots;
+    httpConfig.timeout_ms = HttpTimeoutMs;
+    httpConfig.disable_auto_redirect = true;
+    auto client = esp_http_client_init(&httpConfig);
+    if (!client) return false;
+    bool received = false;
+    if (esp_http_client_open(client, 0) == ESP_OK) {
+      const auto length = esp_http_client_fetch_headers(client);
+      if (length >= 0 && length <= static_cast<int>(MaxBodyBytes) && esp_http_client_get_status_code(client) == 200) {
+        const auto start = millis();
+        char buffer[512];
+        bool drained = false;
+        while (millis() - start < BodyDeadlineMs) {
+          const int count = esp_http_client_read(client, buffer, sizeof buffer);
+          if (count == 0) { drained = true; break; }
+          if (count < 0 || body.size() + count > MaxBodyBytes) break;
+          body.append(buffer, count);
+        }
+        received = drained && !body.empty() && esp_http_client_is_complete_data_received(client) &&
+                   millis() - start < BodyDeadlineMs;
+      }
+      esp_http_client_close(client);
+    }
+    esp_http_client_cleanup(client);
+    return received;
+  }
+};
+
+NetworkClock clock;
+OpenMeteoTransport transport(clock);
+Bitmap bitmap;
+uint8_t framebuffer[EPD_W * EPD_H / 8];
+unsigned long lastRefreshStart;
+bool timeConfigured = false;
+
+void connectAndSynchronize() {
+  if (WiFi.status() != WL_CONNECTED) {
+    WiFi.begin(config::WifiSsid, config::WifiPassword);
+    const auto start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < WifiTimeoutMs) delay(100);
+  }
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!timeConfigured) {
+    configTzTime(config::TimeZone, "pool.ntp.org", "time.nist.gov");
+    timeConfigured = true;
+  }
+  const auto start = millis();
+  std::time_t time;
+  while (!clock.now(time) && millis() - start < ClockTimeoutMs) delay(100);
+}
+
+void initializePanel() {
+  EPD_GPIOInit();
+  Paint_NewImage(framebuffer, EPD_W, EPD_H, Rotation, WHITE);
+  Paint_Clear(WHITE);
+  EPD_FastMode1Init();
+}
+
+void refreshPanel() {
+  lastRefreshStart = millis();
+  connectAndSynchronize();
+  const auto dashboard = refresh(transport, clock);
+  renderDashboard(bitmap, dashboard, config::HomeLocation);
+  initializePanel();
+  EPD_ShowPicture(0, 0, Width, Height, bitmap.data(), WHITE);
+  EPD_Display(framebuffer);
+  EPD_FastUpdate();
+  EPD_DeepSleep();
+  Serial.println(dashboard.weatherAvailable ? "Weather refreshed" : "Weather unavailable");
+  Serial.println(dashboard.timeAvailable ? "Clock available" : "Clock unavailable");
+}
+}
+
+void setup() {
+  Serial.begin(115200);
+  esp_log_level_set("*", ESP_LOG_NONE);
+  setenv("TZ", config::TimeZone, 1);
+  tzset();
+  constexpr int PanelPowerPin = 7;
+  pinMode(PanelPowerPin, OUTPUT);
+  digitalWrite(PanelPowerPin, HIGH);
+  WiFi.mode(WIFI_STA);
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(true);
+  initializePanel();
+  EPD_Display_Clear();
+  EPD_Update();
+  refreshPanel();
+}
+
+void loop() {
+  if (millis() - lastRefreshStart >= config::RefreshSeconds * 1000UL) refreshPanel();
+  delay(100);
+}
