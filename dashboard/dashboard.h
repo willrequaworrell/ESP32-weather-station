@@ -23,6 +23,9 @@ struct ForecastSlot {
 struct Dashboard {
   TidePredictions tide;
   bool weatherAvailable = false;
+  bool weatherStale = false;
+  bool tideStale = false;
+  bool weatherPartial = false;
   int fahrenheit = 0;
   std::string condition;
   Icon icon = Icon::Unavailable;
@@ -34,6 +37,37 @@ struct Dashboard {
   bool timeAvailable = false;
   std::string localDateTime = "Time unavailable";
   std::array<ForecastSlot, 4> comingHours;
+  bool hasWeather() const;
+  const char* weatherWarning() const;
 };
-Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tides = nullptr);
+struct TideStorage {
+  virtual ~TideStorage() = default;
+  virtual std::string load() = 0;
+  virtual void save(const std::string& bytes) = 0;
+};
+class DashboardRefresh {
+public:
+  explicit DashboardRefresh(unsigned seconds, TideStorage* store = nullptr) : cadence(seconds), storage(store) {}
+  Dashboard update(WeatherTransport&, Clock&, TideTransport&, bool online);
+  unsigned nextDisplaySeconds() const;
+  unsigned weatherRetrySeconds() const { return weatherRetry.remaining(lastClock); }
+  unsigned tideRetrySeconds() const { return tideRetry.remaining(lastClock); }
+private:
+  void updateWeather(WeatherTransport&, std::time_t now);
+  void updateTides(TideTransport&, std::time_t now);
+  struct Retry {
+    static constexpr int Initial = 300;
+    std::time_t after = 0;
+    int delay = Initial;
+    unsigned remaining(std::time_t now) const { return after > now ? after - now : 0; }
+    void record(bool success, std::time_t now);
+  } weatherRetry, tideRetry;
+  std::time_t lastClock = 0;
+  unsigned cadence;
+  TideStorage* storage;
+  std::string weather;
+  std::time_t weatherAt = 0;
+  TideWindow window;
+  std::time_t tideAt = 0;
+};
 }

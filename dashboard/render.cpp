@@ -194,8 +194,15 @@ public:
 
 void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::string& homeLocation) {
   Canvas canvas(bitmap);
-  const std::string freshness = !dashboard.weatherAvailable ? "Weather unavailable" :
-      dashboard.timeAvailable ? "Weather refreshed" : "Weather time unknown";
+  std::string freshness;
+  if (!dashboard.timeAvailable) freshness = "Waiting for clock";
+  else {
+    freshness = dashboard.weatherWarning();
+    if (!dashboard.tide.now || dashboard.tideStale) {
+      if (!freshness.empty()) freshness += " · ";
+      freshness += dashboard.tideStale ? "Tides stale" : "No tides";
+    }
+  }
   canvas.text(12, 19, homeLocation, heading, true, 270);
   canvas.text(396 - Canvas::textWidth(freshness, small) / 2, 19, freshness, small, true);
   canvas.text(780 - Canvas::textWidth(dashboard.localDateTime, small), 19, dashboard.localDateTime, small, true);

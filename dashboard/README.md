@@ -1,8 +1,14 @@
 # First live Dashboard
 
-The CrowPanel refreshes current weather, daily readings, coming hours, Tide Predictions, daylight and local time directly, using the 792 × 272 monochrome layout of revision H (`../prototypes/coastal-rolling.svg`). No synthetic readings appear on the device. Each source independently shows unavailable on failure. Last-known-good caching and more extensive outage handling belong to #6.
+The CrowPanel refreshes current weather, daily readings, coming hours, Tide Predictions, daylight and local time directly, using the 792 × 272 monochrome layout of revision H (`../prototypes/coastal-rolling.svg`). No synthetic readings appear on the device.
 
-`Updated` marks the Dashboard refresh in local time, not a live clock or the provider's observation time. It can accompany `Weather unavailable` when the clock works but the fetch fails. Without a valid clock the header shows `Time unavailable`; the device waits for synchronization before attempting HTTPS. The cadence runs from the start of one attempt to the start of the next, including network and display time. Attempts never overlap.
+`Updated` marks the fetch time of the displayed weather, not a redraw, observation or NOAA request. With no applicable weather the bare date/time is local display time. The center is for exceptions only. Without synchronized time the Dashboard withholds readings and HTTPS; a cold offline boot needs network time before even saved predictions are safe to show.
+
+## Unattended operation
+
+- `config::RefreshSeconds` defaults to 300 (60–3600). A five-minute weather check balances model cadence and wall-powered e-paper use. The panel redraws at most five minutes apart under normal conditions (sooner for shorter settings, provider deadlines, reconnection or initial synchronization), then sleeps its controller; the ESP32 stays awake. Attempts run serially; network waits can delay presentation. Each provider retries independently after 5, 10, 20, 40 then 60 minutes. Offline ticks don't spend retries.
+- Mark retained weather stale when due. Drop temperature, condition and wind after one hour, hence the cadence ceiling. Match daily and hourly forecasts afresh on every tick, including sunset and midnight; never roll a missing sample forward. Keep weather in RAM only: frequent writes for short-lived readings would wear flash and raw responses may include coordinates. Partial weather is marked and cannot replace recent complete weather.
+- Sakonnet predictions change slowly. Recheck every six hours or when coverage runs out. Keep showing overdue predictions as stale only with four hours of history, the full graph through its last sample, and both future turns. Save only the validated public samples, UTC turns and fetch epoch in one versioned, checksummed NVS blob (`coastal/predictions`, under 1 KiB). Bump the station/version tag on station, units, window or encoding changes. Ignore missing, damaged, future or exhausted records. Recompute all labels, marker and Tide Status after restart; never persist derived display values. Storage failure doesn't prevent RAM use.
 
 ## Provider contract
 
@@ -20,7 +26,7 @@ done
 
 `predictions[].t` is UTC to the minute, `v` is feet relative to Mean Lower Low Water, and `type` is H or L for events. From 18:00 UTC the previous day, 48 hours give 193 quarter-hour samples including both endpoints and room for both next turns even late in the UTC day. The 18-hour plot joins samples, filling only elapsed forecasts. The event minute marks the turn; next times are strictly future. Local labels use the configured Eastern rules, with weekday for tomorrow and EDT/EST for repeated hours. Run `./dashboard/run.sh preview` to inspect `.dashboard-build/rising.png`, `falling.png` and `crossing.png` across the November clock change.
 
-NOAA limits interval predictions to one year and high/low to ten years per query. It throttles by load rather than promising a fixed quota and recommends spacing calls. Two serial requests per five-minute refresh mean 576/day by default, with no immediate retry. The device caps each tide body at 12 KiB and uses the same timeouts as weather. The observed TLS chain ends at [DigiCert Global Root G2](https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem); the build checks its SHA-256 before embedding it. Recheck the chain on TLS failures.
+NOAA limits interval predictions to one year and high/low to ten years per query. It throttles by load rather than promising a fixed quota and recommends spacing calls. Two serial requests every six hours mean eight/day normally. The device caps each tide body at 12 KiB and uses the same timeouts as weather. The observed TLS chain ends at [DigiCert Global Root G2](https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem); the build checks its SHA-256 before embedding it. Recheck the chain on TLS failures.
 
 ### Weather
 
@@ -35,7 +41,7 @@ Open-Meteo's [Forecast API](https://open-meteo.com/en/docs) meets the current an
 
 The build verifies the checksums of [ISRG Root X1 and X2](https://letsencrypt.org/certificates/). On December 15, 2026, the host verified `api.open-meteo.com` through YE1 → Root YE cross-signed by X2 → X2, with a further cross-sign to X1. The firmware depends on the server supplying a chain to one of these anchors. A chain ending only at self-signed Root YE would fail closed. Before changing roots, inspect the served chain with `openssl s_client -connect api.open-meteo.com:443 -servername api.open-meteo.com -showcerts </dev/null`, verify the issuer's published roots and checksums, and retest on the device. Never disable certificate or hostname verification.
 
-Reconnection can delay a scheduled refresh by up to 15 seconds per network (including rejected credentials), plus up to 10 seconds for initial clock sync. The HTTP client's 10-second timeout applies per network operation, **not to the whole request**. DNS, connection, TLS, headers and repeated reads can add up. The 4 KiB body reader checks a 15-second elapsed budget after headers and between reads; it cannot interrupt a blocking call. Failures show unavailable without printing coordinates, URLs, response bodies or credentials.
+Reconnection can delay a scheduled refresh by up to 15 seconds per network (including rejected credentials), plus up to 10 seconds for initial clock sync. The HTTP client's 10-second timeout applies per network operation, **not to the whole request**. DNS, connection, TLS, headers and repeated reads can add up. The body reader (4 KiB weather, 12 KiB per NOAA response) checks a 15-second elapsed budget after headers and between reads; it cannot interrupt a blocking call. Failures leave applicable cached data visible or show unavailable. Serial reports connectivity, HTTP failures, provider state and retry timing without coordinates, URLs, response bodies or credentials.
 
 ## Configuration and build (macOS)
 
@@ -56,7 +62,7 @@ arduino-cli core install esp32:esp32@2.0.17 --additional-urls https://espressif.
 ./dashboard/run.sh build --example
 ```
 
-`test` uses the real Dashboard refresh with synthetic weather, recorded NOAA responses and controlled clocks, with no provider requests. `preview` runs the same tests and writes native monochrome `current.png`, `unavailable.png`, `snow.png`, `evening.png`, `partial.png`, `summer.png`, `rising.png`, `falling.png` and `crossing.png` under `.dashboard-build/`, through exactly the same renderer as the firmware. The fixture label identifies test-only output. The first invocation fetches pinned dependencies; subsequent host runs work offline. `build --example` compiles the actual network-enabled sketch using placeholder configuration, for verification only; do not upload it.
+`test` uses the real Dashboard refresh with synthetic weather, recorded NOAA responses and controlled clocks, with no provider requests. `preview` runs the same tests and writes native monochrome PNGs under `.dashboard-build/` through the firmware renderer, including `weather-stale.png`, `tides-stale.png`, `expired.png` and `startup.png`. The fixture label identifies test-only output. The first invocation fetches pinned dependencies; subsequent host runs work offline. `build --example` compiles the actual network-enabled sketch using placeholder configuration, for verification only; do not upload it.
 
 Example and configured builds have separate sketches, compiler caches and outputs. `build --example` writes `.dashboard-build/example/firmware/dashboard.ino.bin` only for verification. The upload candidate is `.dashboard-build/configured/firmware/dashboard.ino.bin` after a successful configured build. Ignore any legacy `.dashboard-build/firmware/` output: it may contain an example image.
 
