@@ -5,12 +5,12 @@
 #include "EPD.h"
 #include "config.local.h"
 #include "provider_roots.h"
+#include "legacy_wifi_config.h"
 #include "dashboard.h"
 #include "render.h"
 
 namespace {
 using namespace coastal;
-constexpr unsigned WifiTimeoutMs = 15000;
 constexpr unsigned ClockTimeoutMs = 10000;
 constexpr unsigned HttpTimeoutMs = 10000;
 constexpr unsigned BodyDeadlineMs = 15000;
@@ -19,6 +19,17 @@ constexpr std::time_t EarliestValidTime = 1704067200;
 static_assert(config::RefreshSeconds >= 60 && config::RefreshSeconds <= 86400, "Refresh range: 60–86400 seconds");
 static_assert(config::Latitude >= -90 && config::Latitude <= 90, "Invalid latitude");
 static_assert(config::Longitude >= -180 && config::Longitude <= 180, "Invalid longitude");
+
+struct StationRadio {
+  bool connected() const { return WiFi.status() == WL_CONNECTED; }
+  void begin(const WifiNetwork &network) { WiFi.begin(network.ssid, network.password); }
+  void cancel() { WiFi.disconnect(); }
+  unsigned now() const { return millis(); }
+  void wait(unsigned ms) { delay(ms); }
+};
+
+StationRadio radio;
+WifiRetry wifi;
 
 class NetworkClock : public Clock {
 public:
@@ -64,10 +75,14 @@ public:
   explicit OpenMeteoTransport(NetworkClock& clock) : clock(clock) {}
   bool fetch(std::string& body) override {
     std::time_t time;
-    if (WiFi.status() != WL_CONNECTED || !clock.now(time)) return false;
-    char url[256];
+    if (!radio.connected() || !clock.now(time)) return false;
+    char url[512];
     snprintf(url, sizeof url,
-             "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit",
+             "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
+             "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m"
+             "&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset"
+             "&hourly=temperature_2m,weather_code,is_day&timeformat=unixtime&timezone=auto&forecast_days=2"
+             "&temperature_unit=fahrenheit&wind_speed_unit=mph",
              config::Latitude, config::Longitude);
     return httpsGet(url, WeatherRoots, MaxBodyBytes, body);
   }
@@ -77,7 +92,7 @@ constexpr size_t MaxTideBodyBytes = 12 * 1024;
 class NoaaTransport : public TideTransport {
 public:
   bool fetch(const std::string& url, std::string& body) override {
-    return WiFi.status() == WL_CONNECTED && httpsGet(url.c_str(), TideRoot, MaxTideBodyBytes, body);
+    return radio.connected() && httpsGet(url.c_str(), TideRoot, MaxTideBodyBytes, body);
   }
 };
 NoaaTransport tides;
@@ -89,12 +104,8 @@ unsigned long lastRefreshStart;
 bool timeConfigured = false;
 
 void connectAndSynchronize() {
-  if (WiFi.status() != WL_CONNECTED) {
-    WiFi.begin(config::WifiSsid, config::WifiPassword);
-    const auto start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < WifiTimeoutMs) delay(100);
-  }
-  if (WiFi.status() != WL_CONNECTED) return;
+  wifi.connect(radio, config::WifiNetworks);
+  if (!radio.connected()) return;
   if (!timeConfigured) {
     configTzTime(config::TimeZone, "pool.ntp.org", "time.nist.gov");
     timeConfigured = true;
@@ -134,9 +145,9 @@ void setup() {
   constexpr int PanelPowerPin = 7;
   pinMode(PanelPowerPin, OUTPUT);
   digitalWrite(PanelPowerPin, HIGH);
-  WiFi.mode(WIFI_STA);
   WiFi.persistent(false);
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);
+  WiFi.mode(WIFI_STA);
   initializePanel();
   EPD_Display_Clear();
   EPD_Update();
@@ -145,5 +156,6 @@ void setup() {
 
 void loop() {
   if (millis() - lastRefreshStart >= config::RefreshSeconds * 1000UL) refreshPanel();
+  else if (!radio.connected()) connectAndSynchronize();
   delay(100);
 }
