@@ -23,16 +23,15 @@ case "${1:-}" in
   test|preview)
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
-    render_flags=()
     output="$build"
     if [[ "$1" == preview ]]; then
       case "${2:-}" in
-        '') render_flags+=(-DCOASTAL_DEV) ;;
+        '') : ;;
         --firmware) output="$build/firmware-preview"; mkdir -p "$output" ;;
         *) echo "Usage: $0 preview [--firmware]" >&2; exit 2 ;;
       esac
     fi
-    c++ -std=c++11 -Wall -Wextra -Werror ${render_flags[@]+"${render_flags[@]}"} -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
       dashboard/dashboard.cpp dashboard/tide.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
@@ -67,13 +66,10 @@ PY
     fi
     clone_at https://github.com/Elecrow-RD/CrowPanel-ESP32-5.79-E-paper-HMI-Display-with-272-792.git \
       "$build/vendor" 453aa9ec9ccb94bc0c91c81c68eaeef851317aee
-    compile_flags=()
     case "${2:-}" in
       --example) target="$build/example"; config=dashboard/config.example.h ;;
-      --example-dev) target="$build/example-dev"; config=dashboard/config.example.h
-        compile_flags+=(--build-property compiler.cpp.extra_flags=-DCOASTAL_DEV) ;;
-      --dev) target="$build/dev"; config=dashboard/config.local.h
-        compile_flags+=(--build-property compiler.cpp.extra_flags=-DCOASTAL_DEV) ;;
+      --example-dev) target="$build/example-dev"; config=dashboard/config.example.h ;;
+      --dev) target="$build/dev"; config=dashboard/config.local.h ;;
       '') target="$build/configured"; config=dashboard/config.local.h ;;
       *) echo "Usage: $0 build [--example|--example-dev|--dev]" >&2; exit 2 ;;
     esac
@@ -104,7 +100,7 @@ PY
       } > "$sketch/provider_roots.h"
     )
     "$cli" compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default \
-      ${compile_flags[@]+"${compile_flags[@]}"} --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
+      --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
     ;;
   *) echo "Usage: $0 test|preview [--firmware]|build [--example|--example-dev|--dev]" >&2; exit 2 ;;
 esac

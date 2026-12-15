@@ -262,12 +262,7 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   const auto centered = [&](int center, int baseline, const std::string& value, const Font& font) {
     canvas.text(center - Canvas::textWidth(value, font) / 2, baseline, value, font, true);
   };
-#ifdef COASTAL_DEV
   constexpr int labelY = 224;
-#else
-  constexpr int labelY = 221;
-  centered(599, 266, "Weather data: Open-Meteo", small);
-#endif
   centered(496, labelY, "Sunrise", heading);
   centered(630, labelY, "Sunset", heading);
   centered(743, labelY, "Moon", heading);
