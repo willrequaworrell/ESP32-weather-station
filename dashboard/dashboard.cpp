@@ -144,7 +144,7 @@ void readComingHours(Dashboard& dashboard, JsonVariantConst response, std::time_
   }
 }
 }
-Dashboard refresh(WeatherTransport& transport, Clock& clock) {
+Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tides) {
   Dashboard dashboard;
   std::time_t updatedAt;
   dashboard.timeAvailable = clock.now(updatedAt);
@@ -161,6 +161,7 @@ Dashboard refresh(WeatherTransport& transport, Clock& clock) {
       dashboard.timeAvailable = false;
     }
   }
+  if (dashboard.timeAvailable && tides) dashboard.tide = readTidePredictions(*tides, updatedAt);
   std::string body;
   if (!transport.fetch(body)) return dashboard;
   JsonDocument response;

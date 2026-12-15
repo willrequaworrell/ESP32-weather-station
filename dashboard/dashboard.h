@@ -1,4 +1,5 @@
 #pragma once
+#include "tide.h"
 #include <array>
 #include <string>
 #include <ctime>
@@ -20,6 +21,7 @@ struct ForecastSlot {
   Icon icon = Icon::Unavailable;
 };
 struct Dashboard {
+  TidePredictions tide;
   bool weatherAvailable = false;
   int fahrenheit = 0;
   std::string condition;
@@ -33,5 +35,5 @@ struct Dashboard {
   std::string localDateTime = "Time unavailable";
   std::array<ForecastSlot, 4> comingHours;
 };
-Dashboard refresh(WeatherTransport& transport, Clock& clock);
+Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tides = nullptr);
 }

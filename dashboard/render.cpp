@@ -189,6 +189,7 @@ public:
     }
   }
 };
+#include "tide_graph.h"
 }
 
 void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::string& homeLocation) {
@@ -226,8 +227,7 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   canvas.rectangle(151, 151, 1, 31, false);
   canvas.text(166, 160, "UV peak", small, false);
   canvas.text(166, 179, readingOrDash(dashboard.uvPeak), heading, false);
-  canvas.text(303, 51, "Tide forecast", heading, true);
-  canvas.text(303, 98, "Not available yet", small, true);
+  drawTide(canvas, dashboard.tide);
   canvas.rectangle(12, 199, 768, 2, true);
   canvas.rectangle(417, 207, 1, 57, true);
   canvas.text(12, 214, "Coming hours", heading, true);

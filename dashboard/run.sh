@@ -24,17 +24,18 @@ case "${1:-}" in
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
-      dashboard/dashboard.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
+      dashboard/dashboard.cpp dashboard/tide.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
     else
       "$build/refresh-test" "$build/current.pbm" "$build/unavailable.pbm" "$build/snow.pbm" \
-        "$build/evening.pbm" "$build/partial.pbm" "$build/summer.pbm"
+        "$build/evening.pbm" "$build/partial.pbm" "$build/summer.pbm" \
+        "$build/rising.pbm" "$build/falling.pbm" "$build/crossing.pbm"
       "$python" - "$build" <<'PY'
 import sys
 from pathlib import Path
 from PIL import Image
-for name in ("current", "unavailable", "snow", "evening", "partial", "summer"):
+for name in ("current", "unavailable", "snow", "evening", "partial", "summer", "rising", "falling", "crossing"):
     path = Path(sys.argv[1]) / name
     image = Image.open(path.with_suffix(".pbm"))
     assert image.size == (792, 272) and image.mode == "1"
@@ -62,6 +63,7 @@ PY
     esac
     sketch="$target/dashboard"
     mkdir -p "$sketch"
+    cp dashboard/tide.{h,cpp} dashboard/tide_graph.h "$sketch/"
     cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/{saved_wifi,legacy_wifi_config}.h "$build/fonts.h" "$sketch/"
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
@@ -70,16 +72,20 @@ PY
     done
     curl -fsSL https://letsencrypt.org/certs/isrgrootx1.pem -o "$build/root-x1.pem"
     curl -fsSL https://letsencrypt.org/certs/isrg-root-x2.pem -o "$build/root-x2.pem"
+    curl -fsSL https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem -o "$build/tide.pem"
     (
       cd "$build"
       printf '%s\n' \
+        '5d550643b6400d4341550a9b14aedd0b4fac33ae5deb7d8247b6b4f799c13306  tide.pem' \
         '22b557a27055b33606b6559f37703928d3e4ad79f110b407d04986e1843543d1  root-x1.pem' \
         'a13d881e11fe6df181b53841f9fa738a2d7ca9ae7be3d53c866f722b4242b013  root-x2.pem' | shasum -a 256 -c -
       {
         printf '#pragma once\nstatic const char WeatherRoots[] = R"PEM(\n'
         cat root-x1.pem root-x2.pem
+        printf ')PEM";\nstatic const char TideRoot[] = R"PEM(\n'
+        cat tide.pem
         printf ')PEM";\n'
-      } > "$sketch/weather_roots.h"
+      } > "$sketch/provider_roots.h"
     )
     "$cli" compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default \
       --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
