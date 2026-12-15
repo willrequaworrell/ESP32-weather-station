@@ -9,6 +9,10 @@ struct Glyph { unsigned offset; int width, height, left, top, advance; };
 struct Font { const uint8_t* pixels; const Glyph* glyphs; };
 #include "fonts.h"
 
+std::string readingOrDash(const std::string& reading) {
+  return reading.empty() ? "--" : reading;
+}
+
 class Canvas {
   Bitmap& bitmap;
 public:
@@ -87,6 +91,20 @@ public:
     }
   }
 
+  void daylight(int x, bool rise, const std::string& label, const std::string& time) {
+    circle(x, 248, 11, true);
+    rectangle(x - 14, 248, 29, 15, false);
+    line(x - 18, 248, x + 18, 248, true, 1);
+    for (int side : {-1, 1}) {
+      line(x + side * 12, 236, x + side * 16, 232, true, 1);
+      line(x + side * 15, 242, x + side * 19, 241, true, 1);
+      line(x, rise ? 252 : 264, x + side * 5, 258, true, 1);
+    }
+    line(x, 252, x, 264, true, 1);
+    text(x + 29, 233, label, small, true);
+    text(x + 29, 259, readingOrDash(time), unit, true);
+  }
+
   void sun(int x, int y) {
     circle(x, y, 14, false);
     for (int ray = 0; ray < 8; ++ray) {
@@ -152,17 +170,30 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   canvas.roundedCard(12, 36, 271, 154);
   if (dashboard.weatherAvailable) {
     const std::string degrees = std::to_string(dashboard.fahrenheit) + "°";
-    const auto& font = Canvas::textWidth(degrees, temperature) + 25 <= 154 ? temperature : compactTemperature;
+    const auto& font = Canvas::textWidth(degrees, temperature) <= 105 ? temperature :
+                       Canvas::textWidth(degrees, compactTemperature) <= 105 ? compactTemperature : unit;
     canvas.text(24, 105, degrees, font, false);
     canvas.text(29 + Canvas::textWidth(degrees, font), 105, "F", unit, false);
-    canvas.weatherIcon(dashboard.icon, 230, 81);
+    canvas.weatherIcon(dashboard.icon, 188, 80);
     canvas.text(24, 132, dashboard.condition, condition, false, 247);
   } else {
     canvas.text(24, 105, "--", temperature, false);
     canvas.text(24, 132, "Weather unavailable", condition, false, 247);
   }
+  const auto drawExtreme = [&](int baseline, const char* label, const std::string& value) {
+    const std::string reading = label + (value.empty() ? std::string("--") : value + "°");
+    canvas.text(270 - Canvas::textWidth(reading, heading), baseline, reading, heading, false);
+  };
+  drawExtreme(65, "H ", dashboard.highF);
+  drawExtreme(88, "L ", dashboard.lowF);
   canvas.rectangle(24, 143, 247, 1, false);
-  canvas.text(24, 169, "Weather data: Open-Meteo", small, false);
+  canvas.text(24, 160, "Wind", small, false);
+  const std::string wind = dashboard.windFrom.empty() && dashboard.windMph.empty() ? "--" :
+      readingOrDash(dashboard.windFrom) + " " + readingOrDash(dashboard.windMph) + " mph";
+  canvas.text(24, 179, wind, heading, false);
+  canvas.rectangle(151, 151, 1, 31, false);
+  canvas.text(166, 160, "UV peak", small, false);
+  canvas.text(166, 179, readingOrDash(dashboard.uvPeak), heading, false);
   canvas.text(303, 51, "Tide forecast", heading, true);
   canvas.text(303, 98, "Not available yet", small, true);
   canvas.rectangle(12, 199, 768, 2, true);
@@ -170,6 +201,10 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   canvas.text(12, 214, "Coming hours", heading, true);
   canvas.text(12, 250, "Not available yet", small, true);
   canvas.text(432, 214, "Daylight", heading, true);
-  canvas.text(432, 250, "Not available yet", small, true);
+  const char* sunriseLabel = dashboard.sunriseTomorrow ? "Sunrise tomorrow" :
+      dashboard.sunset.empty() && !dashboard.sunrise.empty() ? "Sunrise today" : "Sunrise";
+  canvas.daylight(457, true, sunriseLabel, dashboard.sunrise);
+  canvas.daylight(633, false, "Sunset", dashboard.sunset);
+  canvas.text(606, 214, "Weather data: Open-Meteo", small, true);
 }
 }
