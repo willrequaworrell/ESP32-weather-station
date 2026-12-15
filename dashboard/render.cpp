@@ -11,10 +11,18 @@ struct Font { const uint8_t* pixels; const Glyph* glyphs; };
 
 class Canvas {
   Bitmap& bitmap;
+  struct HalfSizeInvertedIcon { int x, y; };
+  const HalfSizeInvertedIcon* transform = nullptr;
 public:
   explicit Canvas(Bitmap& data) : bitmap(data) { bitmap.fill(0); }
 
   void pixel(int x, int y, bool black) {
+    if (transform) {
+      if (x % 2 || y % 2) return;
+      x = transform->x + x / 2;
+      y = transform->y + y / 2;
+      black = !black;
+    }
     if (x < 0 || x >= Width || y < 0 || y >= Height) return;
     auto& byte = bitmap[y * (Width / 8) + x / 8];
     const uint8_t mask = 0x80 >> (x % 8);
@@ -87,6 +95,25 @@ public:
     }
   }
 
+  void forecastSlot(const ForecastSlot& slot, int center) {
+    text(center - textWidth(slot.localTime, small) / 2, 233, slot.localTime, small, true);
+    if (!slot.temperatureAvailable) {
+      text(center - textWidth("Unavailable", small) / 2, 257, "Unavailable", small, true);
+      return;
+    }
+    if (slot.icon == Icon::Unavailable) {
+      text(center - 27, 258, "?", condition, true);
+    } else {
+      const HalfSizeInvertedIcon placement{center - 21, 250};
+      transform = &placement;
+      weatherIcon(slot.icon, 0, 0);
+      transform = nullptr;
+    }
+    const auto degrees = std::to_string(slot.fahrenheit) + "°";
+    const auto& font = textWidth(degrees, condition) <= 48 ? condition : heading;
+    text(center + 19 - textWidth(degrees, font) / 2, 258, degrees, font, true);
+  }
+
   void sun(int x, int y) {
     circle(x, y, 14, false);
     for (int ray = 0; ray < 8; ++ray) {
@@ -112,6 +139,11 @@ public:
       case Icon::Sun: sun(x, y); break;
       case Icon::Moon: disk(x, y, 22, false); disk(x + 10, y - 10, 21, true); break;
       case Icon::PartlyCloudy: sun(x - 10, y - 10); cloud(x + 5, y + 7); break;
+      case Icon::PartlyCloudyNight:
+        disk(x - 12, y - 12, 19, false);
+        disk(x - 4, y - 20, 18, true);
+        cloud(x + 5, y + 7);
+        break;
       case Icon::Cloud: cloud(x, y); break;
       case Icon::Fog:
         for (int offset = -15; offset <= 15; offset += 10)
@@ -168,7 +200,15 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   canvas.rectangle(12, 199, 768, 2, true);
   canvas.rectangle(417, 207, 1, 57, true);
   canvas.text(12, 214, "Coming hours", heading, true);
-  canvas.text(12, 250, "Not available yet", small, true);
+  if (dashboard.comingHours.front().localTime.empty()) {
+    canvas.text(12, 250, "Forecast unavailable", small, true);
+  } else {
+    int center = 61;
+    for (const auto& slot : dashboard.comingHours) {
+      canvas.forecastSlot(slot, center);
+      center += 99;
+    }
+  }
   canvas.text(432, 214, "Daylight", heading, true);
   canvas.text(432, 250, "Not available yet", small, true);
 }

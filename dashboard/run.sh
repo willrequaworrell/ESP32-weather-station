@@ -26,12 +26,13 @@ case "${1:-}" in
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
     else
-      "$build/refresh-test" "$build/current.pbm" "$build/unavailable.pbm" "$build/snow.pbm"
+      "$build/refresh-test" "$build/current.pbm" "$build/unavailable.pbm" "$build/snow.pbm" \
+        "$build/evening.pbm" "$build/partial.pbm"
       "$python" - "$build" <<'PY'
 import sys
 from pathlib import Path
 from PIL import Image
-for name in ("current", "unavailable", "snow"):
+for name in ("current", "unavailable", "snow", "evening", "partial"):
     path = Path(sys.argv[1]) / name
     image = Image.open(path.with_suffix(".pbm"))
     assert image.size == (792, 272) and image.mode == "1"

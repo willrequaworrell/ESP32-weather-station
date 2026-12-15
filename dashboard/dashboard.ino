@@ -37,7 +37,8 @@ public:
     if (WiFi.status() != WL_CONNECTED || !clock.now(time)) return false;
     char url[256];
     snprintf(url, sizeof url,
-             "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit",
+             "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit"
+             "&hourly=temperature_2m,weather_code,is_day&forecast_hours=16&timeformat=unixtime",
              config::Latitude, config::Longitude);
     esp_http_client_config_t httpConfig{};
     httpConfig.url = url;
