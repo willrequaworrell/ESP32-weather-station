@@ -1,6 +1,6 @@
 # First live Dashboard
 
-The CrowPanel refreshes current weather, daily readings, coming hours, Tide Predictions, daylight, moon phase and local time directly, using the B1 monochrome layout (792 × 272). No synthetic readings appear on the device.
+The CrowPanel refreshes current weather, daily readings, coming hours, Tide Predictions, daylight, moon phase and local time directly. The [B1 Dashboard](../docs/dashboard/b1.png) puts sunrise, sunset and moon phase alongside four forecast slots on the 792 × 272 monochrome panel. No synthetic readings appear on the device.
 
 `Updated` marks the fetch time of the displayed weather, not a redraw, observation or NOAA request. With no applicable weather the bare date/time is local display time. The center is for exceptions only. Without synchronized time the Dashboard withholds readings and HTTPS; a cold offline boot needs network time before even saved predictions are safe to show.
 

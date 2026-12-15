@@ -8,6 +8,7 @@ namespace {
 struct Glyph { unsigned offset; int width, height, left, top, advance; };
 struct Font { const uint8_t* pixels; const Glyph* glyphs; };
 #include "fonts.h"
+constexpr double Pi = 3.141592653589793;
 
 std::string readingOrDash(const std::string& reading) {
   return reading.empty() ? "--" : reading;
@@ -128,7 +129,7 @@ public:
       rectangle(x - 6, y - 1, 13, 3, true);
       return;
     }
-    const double projection = std::cos(phase * 2 * 3.141592653589793);
+    const double projection = std::cos(phase * 2 * Pi);
     for (int row = -15; row <= 15; ++row) {
       const double edge = projection * std::sqrt(225 - row * row);
       for (int col = -15; col <= 15; ++col) {
@@ -142,7 +143,7 @@ public:
   void sun(int x, int y) {
     circle(x, y, 14, false);
     for (int ray = 0; ray < 8; ++ray) {
-      const double angle = ray * 3.141592653589793 / 4;
+      const double angle = ray * Pi / 4;
       line(x + std::lround(19 * std::cos(angle)), y + std::lround(19 * std::sin(angle)),
            x + std::lround(24 * std::cos(angle)), y + std::lround(24 * std::sin(angle)), false, 1);
     }
@@ -261,15 +262,17 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   const auto centered = [&](int center, int baseline, const std::string& value, const Font& font) {
     canvas.text(center - Canvas::textWidth(value, font) / 2, baseline, value, font, true);
   };
-  centered(496, 224, "Sunrise", heading);
-  centered(631, 224, "Sunset", heading);
-  centered(743, 224, "Moon", heading);
-  centered(496, 256, readingOrDash(dashboard.sunrise), daylightTime);
-  centered(630, 256, readingOrDash(dashboard.sunset), daylightTime);
-  canvas.moon(743, 246, dashboard.moonPhase);
-#ifndef COASTAL_DEV
-  const std::string credit = "Weather data: Open-Meteo";
-  centered(599, 269, credit, small);
+#ifdef COASTAL_DEV
+  constexpr int labelY = 224;
+#else
+  constexpr int labelY = 221;
+  centered(599, 266, "Weather data: Open-Meteo", small);
 #endif
+  centered(496, labelY, "Sunrise", heading);
+  centered(630, labelY, "Sunset", heading);
+  centered(743, labelY, "Moon", heading);
+  centered(496, labelY + 32, readingOrDash(dashboard.sunrise), daylightTime);
+  centered(630, labelY + 32, readingOrDash(dashboard.sunset), daylightTime);
+  canvas.moon(743, 246, dashboard.moonPhase);
 }
 }

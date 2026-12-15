@@ -468,10 +468,11 @@ int main(int argc, char** argv) {
     assert(ink(744, 246) == (phase < .25 || phase >= .75));
     assert(ink(752, 246) == (phase <= .125 || phase >= .75));
   }
-  frame.moonPhase = -1;
+  frame.moonPhase = Dashboard::MissingMoonPhase;
   renderDashboard(image, frame, "Fixture");
   assert(!ink(728, 246) && !ink(758, 246));
   assert(ink(743, 246));
+  for (int col = 421; col < Width; ++col) assert(!ink(col, Height - 1));
   for (int row = 36; row < 60; ++row)
     for (int col = 303; col < 550; ++col) assert(!ink(col, row));
   for (int center : {63, 165, 267, 369}) {
