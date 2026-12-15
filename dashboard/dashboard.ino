@@ -51,7 +51,7 @@ public:
              "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f"
              "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m"
              "&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset"
-             "&timezone=auto&forecast_days=2"
+             "&hourly=temperature_2m,weather_code,is_day&timeformat=unixtime&timezone=auto&forecast_days=2"
              "&temperature_unit=fahrenheit&wind_speed_unit=mph",
              config::Latitude, config::Longitude);
     esp_http_client_config_t httpConfig{};
