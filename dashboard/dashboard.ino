@@ -4,7 +4,7 @@
 #include <esp_log.h>
 #include "EPD.h"
 #include "config.local.h"
-#include "weather_roots.h"
+#include "provider_roots.h"
 #include "dashboard.h"
 #include "render.h"
 
@@ -28,6 +28,36 @@ public:
   }
 };
 
+bool httpsGet(const char* url, const char* roots, size_t limit, std::string& body) {
+  esp_http_client_config_t httpConfig{};
+  httpConfig.url = url;
+  httpConfig.cert_pem = roots;
+  httpConfig.timeout_ms = HttpTimeoutMs;
+  httpConfig.disable_auto_redirect = true;
+  auto client = esp_http_client_init(&httpConfig);
+  if (!client) return false;
+  bool received = false;
+  if (esp_http_client_open(client, 0) == ESP_OK) {
+    const auto length = esp_http_client_fetch_headers(client);
+    if (length >= 0 && length <= static_cast<int>(limit) && esp_http_client_get_status_code(client) == 200) {
+      const auto start = millis();
+      char buffer[512];
+      bool drained = false;
+      while (millis() - start < BodyDeadlineMs) {
+        const int count = esp_http_client_read(client, buffer, sizeof buffer);
+        if (count == 0) { drained = true; break; }
+        if (count < 0 || body.size() + count > limit) break;
+        body.append(buffer, count);
+      }
+      received = drained && !body.empty() && esp_http_client_is_complete_data_received(client) &&
+                 millis() - start < BodyDeadlineMs;
+    }
+    esp_http_client_close(client);
+  }
+  esp_http_client_cleanup(client);
+  return received;
+}
+
 class OpenMeteoTransport : public WeatherTransport {
   NetworkClock& clock;
 public:
@@ -39,36 +69,18 @@ public:
     snprintf(url, sizeof url,
              "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,weather_code,is_day&temperature_unit=fahrenheit",
              config::Latitude, config::Longitude);
-    esp_http_client_config_t httpConfig{};
-    httpConfig.url = url;
-    httpConfig.cert_pem = WeatherRoots;
-    httpConfig.timeout_ms = HttpTimeoutMs;
-    httpConfig.disable_auto_redirect = true;
-    auto client = esp_http_client_init(&httpConfig);
-    if (!client) return false;
-    bool received = false;
-    if (esp_http_client_open(client, 0) == ESP_OK) {
-      const auto length = esp_http_client_fetch_headers(client);
-      if (length >= 0 && length <= static_cast<int>(MaxBodyBytes) && esp_http_client_get_status_code(client) == 200) {
-        const auto start = millis();
-        char buffer[512];
-        bool drained = false;
-        while (millis() - start < BodyDeadlineMs) {
-          const int count = esp_http_client_read(client, buffer, sizeof buffer);
-          if (count == 0) { drained = true; break; }
-          if (count < 0 || body.size() + count > MaxBodyBytes) break;
-          body.append(buffer, count);
-        }
-        received = drained && !body.empty() && esp_http_client_is_complete_data_received(client) &&
-                   millis() - start < BodyDeadlineMs;
-      }
-      esp_http_client_close(client);
-    }
-    esp_http_client_cleanup(client);
-    return received;
+    return httpsGet(url, WeatherRoots, MaxBodyBytes, body);
   }
 };
 
+constexpr size_t MaxTideBodyBytes = 12 * 1024;
+class NoaaTransport : public TideTransport {
+public:
+  bool fetch(const std::string& url, std::string& body) override {
+    return WiFi.status() == WL_CONNECTED && httpsGet(url.c_str(), TideRoot, MaxTideBodyBytes, body);
+  }
+};
+NoaaTransport tides;
 NetworkClock clock;
 OpenMeteoTransport transport(clock);
 Bitmap bitmap;
@@ -102,7 +114,7 @@ void initializePanel() {
 void refreshPanel() {
   lastRefreshStart = millis();
   connectAndSynchronize();
-  const auto dashboard = refresh(transport, clock);
+  const auto dashboard = refresh(transport, clock, &tides);
   renderDashboard(bitmap, dashboard, config::HomeLocation);
   initializePanel();
   EPD_ShowPicture(0, 0, Width, Height, bitmap.data(), WHITE);

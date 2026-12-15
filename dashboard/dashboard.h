@@ -1,4 +1,5 @@
 #pragma once
+#include "tide.h"
 #include <string>
 #include <ctime>
 
@@ -13,6 +14,7 @@ struct Clock {
   virtual bool now(std::time_t& time) = 0;
 };
 struct Dashboard {
+  TidePredictions tide;
   bool weatherAvailable = false;
   int fahrenheit = 0;
   std::string condition;
@@ -20,5 +22,5 @@ struct Dashboard {
   bool timeAvailable = false;
   std::string localDateTime = "Time unavailable";
 };
-Dashboard refresh(WeatherTransport& transport, Clock& clock);
+Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tides = nullptr);
 }

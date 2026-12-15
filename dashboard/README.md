@@ -1,10 +1,28 @@
 # First live Dashboard
 
-The CrowPanel refreshes current outdoor weather and local time directly, using the 792 × 272 monochrome layout of revision H (`../prototypes/coastal-rolling.svg`). Tide Predictions, coming hours, daily weather (high/low, wind and UV) and daylight are not implemented here. No synthetic readings appear on the device. Each refresh replaces the prior weather result; failed refreshes display unavailable rather than silently retaining old values. Last-known-good caching and more extensive outage handling belong to #6.
+The CrowPanel refreshes current outdoor weather, Tide Predictions and local time directly, using the 792 × 272 monochrome layout of revision H (`../prototypes/coastal-rolling.svg`). Coming hours, daily weather (high/low, wind and UV) and daylight are not implemented here. No synthetic readings appear on the device. Each source independently shows unavailable on failure. Last-known-good caching and more extensive outage handling belong to #6.
 
 `Updated` marks the Dashboard refresh in local time, not a live clock or the provider's observation time. It can accompany `Weather unavailable` when the clock works but the fetch fails. Without a valid clock the header shows `Time unavailable`; the device waits for synchronization before attempting HTTPS. The cadence runs from the start of one attempt to the start of the next, including network and display time. Attempts never overlap.
 
 ## Provider contract
+
+### Tide Predictions
+
+Use NOAA CO-OPS **Sakonnet, RI (8450768)** at the ocean entrance to the same river as Fogland Beach. This is a regional forecast, not beach-specific timing or observed water level. The [station inventory](https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions) lists Sakonnet at 41.465, −71.1933. [Sakonnet](https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8450768/tidepredoffsets.json) is a harmonic reference station; nearer [The Glen](https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8451301/tidepredoffsets.json) is subordinate to Newport and only supplies high/low predictions. Using Sakonnet for both avoids mixing stations or fabricating intermediate heights. Changing weather coordinates does not move this station.
+
+Verified December 15, 2026 against the [Data API](https://api.tidesandcurrents.noaa.gov/api/prod/) and these two public, keyless requests (responses saved as formatted JSON under `tests/`):
+
+```sh
+for interval in 15 hilo; do
+  curl -fsS "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=FoglandDashboard&begin_date=20261031%2018:00&range=48&datum=MLLW&station=8450768&time_zone=gmt&units=english&format=json&interval=$interval"
+done
+```
+
+`predictions[].t` is UTC to the minute, `v` is feet relative to Mean Lower Low Water, and `type` is H or L for events. From 18:00 UTC the previous day, 48 hours give 193 quarter-hour samples including both endpoints and room for both next turns even late in the UTC day. The 18-hour plot joins samples, filling only elapsed forecasts. The event minute marks the turn; next times are strictly future. Local labels use the configured Eastern rules, with weekday for tomorrow and EDT/EST for repeated hours. Run `./dashboard/run.sh preview` to inspect `.dashboard-build/rising.png`, `falling.png` and `crossing.png` across the November clock change.
+
+NOAA limits interval predictions to one year and high/low to ten years per query. It throttles by load rather than promising a fixed quota and recommends spacing calls. Two serial requests per five-minute refresh mean 576/day by default, with no immediate retry. The device caps each tide body at 12 KiB and uses the same timeouts as weather. The observed TLS chain ends at [DigiCert Global Root G2](https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem); the build checks its SHA-256 before embedding it. Recheck the chain on TLS failures.
+
+### Weather
 
 Open-Meteo's [Forecast API](https://open-meteo.com/en/docs) meets the current and planned weather needs, without a key or backend for this personal household project. Verified against the primary documentation and a request at public test coordinates (not Home Location) on December 9, 2026:
 
@@ -37,7 +55,7 @@ arduino-cli core install esp32:esp32@2.0.17 --additional-urls https://espressif.
 ./dashboard/run.sh build --example
 ```
 
-`test` uses the real Dashboard refresh with synthetic provider responses and a fixed clock, with no provider requests. `preview` runs the same tests and writes native monochrome `current.png`, `unavailable.png` and `snow.png` under `.dashboard-build/`, through exactly the same renderer as the firmware. The fixture label identifies test-only output. The first invocation fetches pinned dependencies; subsequent host runs work offline. `build --example` compiles the actual network-enabled sketch using placeholder configuration, for verification only; do not upload it.
+`test` uses the real Dashboard refresh with synthetic weather, recorded NOAA responses and controlled clocks, with no provider requests. `preview` runs the same tests and writes native monochrome `current.png`, `unavailable.png`, `snow.png`, `rising.png`, `falling.png` and `crossing.png` under `.dashboard-build/`, through exactly the same renderer as the firmware. The fixture label identifies test-only output. The first invocation fetches pinned dependencies; subsequent host runs work offline. `build --example` compiles the actual network-enabled sketch using placeholder configuration, for verification only; do not upload it.
 
 Example and configured builds have separate sketches, compiler caches and outputs. `build --example` writes `.dashboard-build/example/firmware/dashboard.ino.bin` only for verification. The upload candidate is `.dashboard-build/configured/firmware/dashboard.ino.bin` after a successful configured build. Ignore any legacy `.dashboard-build/firmware/` output: it may contain an example image.
 
