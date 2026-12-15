@@ -1,8 +1,12 @@
 #pragma once
+#include "saved_wifi.h"
 
+#define DASHBOARD_HAS_WIFI_NETWORKS
 namespace config {
-constexpr char WifiSsid[] = "YOUR_WIFI_SSID";
-constexpr char WifiPassword[] = "YOUR_WIFI_PASSWORD";
+constexpr coastal::WifiNetwork WifiNetworks[] = {
+    {"YOUR_HOTSPOT_SSID", "YOUR_HOTSPOT_PASSWORD"},
+    {"YOUR_WIFI_SSID", "YOUR_WIFI_PASSWORD"},
+};
 constexpr char HomeLocation[] = "Fogland Beach · Tiverton, RI";
 constexpr double Latitude = 0.0;
 constexpr double Longitude = 0.0;
