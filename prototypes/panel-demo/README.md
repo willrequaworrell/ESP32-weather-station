@@ -1,6 +1,6 @@
 # Physical dashboard prototype
 
-Static, disposable firmware for the Elecrow CrowPanel ESP32 5.79-inch monochrome e-paper HMI. It renders `../coastal-rolling.svg` at 792 × 272 pixels, with a sample-data label, then puts the display controller to sleep. It does not use Wi-Fi or fetch live data. Revision H removes the tide-status badge, compacts the four forecast slots, enlarges the daylight readings and adds today's predicted peak UV index with its category. In production, the four forecast slots should roll forward in three-hour increments across midnight, and sunrise should switch to tomorrow's after sunset. The demo is a single static snapshot.
+Static, disposable firmware for the Elecrow CrowPanel ESP32 5.79-inch monochrome e-paper HMI. It renders `../coastal-rolling.svg` at 792 × 272 pixels, with a sample-data label, then puts the display controller to sleep. It does not use Wi-Fi or fetch live data. Revision H removes the tide-status badge, compacts the four forecast slots, enlarges the daylight readings and adds today's predicted peak UV index with its category. In production, the four forecast slots should roll forward in three-hour increments across midnight, and sunrise and sunset should stay on today until local midnight. The demo is a single static snapshot.
 
 ## Build on macOS
 

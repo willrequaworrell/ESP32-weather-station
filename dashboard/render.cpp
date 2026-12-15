@@ -83,6 +83,11 @@ public:
     return width;
   }
 
+  void centeredCaption(int center, const std::string& value, int width, const Font& preferred, const Font& fallback) {
+    const auto& font = textWidth(value, preferred) <= width ? preferred : fallback;
+    text(center - textWidth(value, font) / 2, 131, value, font, false);
+  }
+
   void text(int x, int baseline, const std::string& value, const Font& font, bool black, int maxWidth = Width) {
     const int limit = x + maxWidth;
     for (size_t i = 0; i < value.size();) {
@@ -128,8 +133,13 @@ public:
       line(x, rise ? 252 : 264, x + side * 5, 258, true, 1);
     }
     line(x, 252, x, 264, true, 1);
-    text(x + 29, 233, label, small, true);
-    text(x + 29, 259, readingOrDash(time), unit, true);
+#ifdef COASTAL_SAMPLE_PREVIEW
+    text(x + 27, 222, label, heading, true);
+    text(x + 25, 258, readingOrDash(time), displayTime, true);
+#else
+    text(x + 27, 233, label, heading, true);
+    text(x + 25, 262, readingOrDash(time), displayTime, true);
+#endif
   }
 
   void sun(int x, int y) {
@@ -164,8 +174,12 @@ public:
         break;
       case Icon::Cloud: cloud(x, y); break;
       case Icon::Fog:
-        for (int offset = -15; offset <= 15; offset += 10)
-          line(x - 23, y + offset, x + 23, y + offset, false, 1);
+        cloud(x, y - 6);
+        rectangle(x - 30, y + 3, 62, 10, true);
+        line(x - 29, y + 8, x + 9, y + 8, false, 2);
+        line(x + 17, y + 8, x + 25, y + 8, false, 2);
+        line(x - 17, y + 16, x + 29, y + 16, false, 2);
+        line(x - 25, y + 24, x + 5, y + 24, false, 2);
         break;
       case Icon::Rain: case Icon::Snow: case Icon::Thunder:
         cloud(x, y - 12);
@@ -208,24 +222,25 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   canvas.text(780 - Canvas::textWidth(dashboard.localDateTime, small), 19, dashboard.localDateTime, small, true);
   canvas.rectangle(12, 27, 768, 2, true);
   canvas.roundedCard(12, 36, 271, 154);
+  constexpr int temperatureCenter = 84, conditionCenter = 212, maxDigitsWidth = 84;
   if (dashboard.weatherAvailable) {
-    const std::string degrees = std::to_string(dashboard.fahrenheit) + "°";
-    const auto& font = Canvas::textWidth(degrees, temperature) <= 105 ? temperature :
-                       Canvas::textWidth(degrees, compactTemperature) <= 105 ? compactTemperature : unit;
-    canvas.text(24, 105, degrees, font, false);
-    canvas.text(29 + Canvas::textWidth(degrees, font), 105, "F", unit, false);
-    canvas.weatherIcon(dashboard.icon, 188, 80);
-    canvas.text(24, 132, dashboard.condition, condition, false, 247);
+    const auto digits = std::to_string(dashboard.fahrenheit);
+    struct TemperatureStyle { const Font& font; int unitBaseline; };
+    const auto style = Canvas::textWidth(digits, temperature) <= maxDigitsWidth ? TemperatureStyle{temperature, 77} :
+                       Canvas::textWidth(digits, compactTemperature) <= maxDigitsWidth ? TemperatureStyle{compactTemperature, 91} :
+                       TemperatureStyle{displayTime, 105};
+    const int width = Canvas::textWidth(digits, style.font);
+    const int left = temperatureCenter - (width + Canvas::textWidth("°F", displayTime)) / 2;
+    canvas.text(left, 105, digits, style.font, false);
+    canvas.text(left + width, style.unitBaseline, "°F", displayTime, false);
+    canvas.weatherIcon(dashboard.icon, conditionCenter, 79);
+    canvas.centeredCaption(conditionCenter, dashboard.condition, 119, condition, heading);
   } else {
-    canvas.text(24, 105, "--", temperature, false);
-    canvas.text(24, 132, "Weather unavailable", condition, false, 247);
+    canvas.text(24, 97, "Weather unavailable", condition, false, 247);
   }
-  const auto drawExtreme = [&](int baseline, const char* label, const std::string& value) {
-    const std::string reading = label + (value.empty() ? std::string("--") : value + "°");
-    canvas.text(270 - Canvas::textWidth(reading, heading), baseline, reading, heading, false);
-  };
-  drawExtreme(65, "H ", dashboard.highF);
-  drawExtreme(88, "L ", dashboard.lowF);
+  const auto extreme = [](const std::string& value) { return value.empty() ? "--" : value + "°"; };
+  const auto range = "H " + extreme(dashboard.highF) + "   L " + extreme(dashboard.lowF);
+  canvas.centeredCaption(temperatureCenter, range, 120, rangeFont, small);
   canvas.rectangle(24, 143, 247, 1, false);
   canvas.text(24, 160, "Wind", small, false);
   const std::string wind = dashboard.windFrom.empty() && dashboard.windMph.empty() ? "--" :
@@ -247,11 +262,11 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
       center += 99;
     }
   }
+  canvas.daylight(451, true, "Sunrise", dashboard.sunrise);
+  canvas.daylight(631, false, "Sunset", dashboard.sunset);
+#ifndef COASTAL_SAMPLE_PREVIEW
   canvas.text(432, 214, "Daylight", heading, true);
-  const char* sunriseLabel = dashboard.sunriseTomorrow ? "Sunrise tomorrow" :
-      dashboard.sunset.empty() && !dashboard.sunrise.empty() ? "Sunrise today" : "Sunrise";
-  canvas.daylight(457, true, sunriseLabel, dashboard.sunrise);
-  canvas.daylight(633, false, "Sunset", dashboard.sunset);
   canvas.text(606, 214, "Weather data: Open-Meteo", small, true);
+#endif
 }
 }

@@ -72,19 +72,8 @@ void readDaily(Dashboard& dashboard, JsonVariantConst daily, JsonVariantConst un
       const int peak = std::lround(uv.as<double>());
       dashboard.uvPeak = std::to_string(peak) + " · " + uvRisk(peak);
     }
-    const int sunset = minutesIntoDate(daily["sunset"][index], units["sunset"], today);
-    dashboard.sunset = daylightTime(sunset);
-    if (sunset >= 0 && local.tm_hour * 60 + local.tm_min >= sunset) {
-      dashboard.sunriseTomorrow = true;
-      ++local.tm_mday;
-      local.tm_isdst = -1;
-      char tomorrow[11];
-      if (std::mktime(&local) == -1 || !std::strftime(tomorrow, sizeof tomorrow, "%Y-%m-%d", &local) ||
-          minutesIntoDate(dates[index + 1], units["time"], tomorrow, 12 * 3600) < 0) return;
-      dashboard.sunrise = daylightTime(minutesIntoDate(daily["sunrise"][index + 1], units["sunrise"], tomorrow));
-    } else {
-      dashboard.sunrise = daylightTime(minutesIntoDate(daily["sunrise"][index], units["sunrise"], today));
-    }
+    dashboard.sunrise = daylightTime(minutesIntoDate(daily["sunrise"][index], units["sunrise"], today));
+    dashboard.sunset = daylightTime(minutesIntoDate(daily["sunset"][index], units["sunset"], today));
     return;
   }
 }

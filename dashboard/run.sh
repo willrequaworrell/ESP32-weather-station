@@ -23,16 +23,25 @@ case "${1:-}" in
   test|preview)
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
-    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
+    render_flags=()
+    output="$build"
+    if [[ "$1" == preview ]]; then
+      case "${2:-}" in
+        '') render_flags+=(-DCOASTAL_SAMPLE_PREVIEW) ;;
+        --firmware) output="$build/firmware-preview"; mkdir -p "$output" ;;
+        *) echo "Usage: $0 preview [--firmware]" >&2; exit 2 ;;
+      esac
+    fi
+    c++ -std=c++11 -Wall -Wextra -Werror ${render_flags[@]+"${render_flags[@]}"} -I dashboard -I "$build" -I "$build/ArduinoJson/src" \
       dashboard/dashboard.cpp dashboard/tide.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
     else
-      "$build/refresh-test" "$build/current.pbm" "$build/unavailable.pbm" "$build/snow.pbm" \
-        "$build/evening.pbm" "$build/partial.pbm" "$build/summer.pbm" \
-        "$build/rising.pbm" "$build/falling.pbm" "$build/crossing.pbm" \
-        "$build/weather-stale.pbm" "$build/tides-stale.pbm" "$build/expired.pbm" "$build/startup.pbm"
-      "$python" - "$build" <<'PY'
+      "$build/refresh-test" "$output/current.pbm" "$output/unavailable.pbm" "$output/snow.pbm" \
+        "$output/evening.pbm" "$output/partial.pbm" "$output/summer.pbm" \
+        "$output/rising.pbm" "$output/falling.pbm" "$output/crossing.pbm" \
+        "$output/weather-stale.pbm" "$output/tides-stale.pbm" "$output/expired.pbm" "$output/startup.pbm"
+      "$python" - "$output" <<'PY'
 import sys
 from pathlib import Path
 from PIL import Image
@@ -92,5 +101,5 @@ PY
     "$cli" compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default \
       --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
     ;;
-  *) echo "Usage: $0 test|preview|build [--example]" >&2; exit 2 ;;
+  *) echo "Usage: $0 test|preview [--firmware]|build [--example]" >&2; exit 2 ;;
 esac
