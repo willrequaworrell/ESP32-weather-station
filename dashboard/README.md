@@ -1,0 +1,66 @@
+# First live Dashboard
+
+The CrowPanel refreshes current outdoor weather and local time directly, using the 792 × 272 monochrome layout of revision H (`../prototypes/coastal-rolling.svg`). Tide Predictions, coming hours, daily weather (high/low, wind and UV) and daylight are not implemented here. No synthetic readings appear on the device. Each refresh replaces the prior weather result; failed refreshes display unavailable rather than silently retaining old values. Last-known-good caching and more extensive outage handling belong to #6.
+
+`Updated` marks the Dashboard refresh in local time, not a live clock or the provider's observation time. It can accompany `Weather unavailable` when the clock works but the fetch fails. Without a valid clock the header shows `Time unavailable`; the device waits for synchronization before attempting HTTPS. The cadence runs from the start of one attempt to the start of the next, including network and display time. Attempts never overlap.
+
+## Provider contract
+
+Open-Meteo's [Forecast API](https://open-meteo.com/en/docs) meets the current and planned weather needs, without a key or backend for this personal household project. Verified against the primary documentation and a request at public test coordinates (not Home Location) on December 9, 2026:
+
+- `GET https://api.open-meteo.com/v1/forecast` with `latitude`, `longitude`, `current=temperature_2m,weather_code,is_day`, `temperature_unit=fahrenheit`. The response contains `current_units.temperature_2m` (`°F`), and numeric `current.temperature_2m`, `weather_code` (WMO interpretation code), `is_day` (0/1). Current conditions are model-derived, based on 15-minute model data; not measurements at the house. The Dashboard rounds Fahrenheit to a whole degree and groups WMO codes into concise conditions and monochrome icons. Missing, invalid or unknown values are unavailable.
+- Future tickets can request hourly temperatures/codes (for rolling three-hour slots), `wind_speed_10m` and `wind_direction_10m`, daily `temperature_2m_max`, `temperature_2m_min`, `uv_index_max`, `sunrise`, and `sunset`. The provider supports `wind_speed_unit=mph`, `timezone`, and multiple forecast days. None of these additional readings are requested or displayed yet.
+- [Pricing](https://open-meteo.com/en/pricing) and [terms](https://open-meteo.com/en/terms): free access for non-commercial use, up to 10,000 calls/day, no uptime guarantee. A default five-minute cadence is at most 288 requests/day under normal continuous operation, appropriate for current model data. The card attributes weather data to Open-Meteo. Check current provider terms before changing cadence or using commercially.
+
+### HTTPS and timeouts
+
+The build verifies the checksums of [ISRG Root X1 and X2](https://letsencrypt.org/certificates/). On December 15, 2026, the host verified `api.open-meteo.com` through YE1 → Root YE cross-signed by X2 → X2, with a further cross-sign to X1. The firmware depends on the server supplying a chain to one of these anchors. A chain ending only at self-signed Root YE would fail closed. Before changing roots, inspect the served chain with `openssl s_client -connect api.open-meteo.com:443 -servername api.open-meteo.com -showcerts </dev/null`, verify the issuer's published roots and checksums, and retest on the device. Never disable certificate or hostname verification.
+
+Wi-Fi join and initial clock sync wait up to 15 and 10 seconds respectively per attempt. The HTTP client's 10-second timeout applies per network operation, **not to the whole request**. DNS, connection, TLS, headers and repeated reads can add up. The 4 KiB body reader checks a 15-second elapsed budget after headers and between reads; it cannot interrupt a blocking call. Failures show unavailable without printing coordinates, URLs, response bodies or credentials.
+
+## Configuration and build (macOS)
+
+Reuse the toolchain from the [panel demo](../prototypes/panel-demo/README.md): Arduino CLI 1.2.2, ESP32 Arduino core 2.0.17 and Python. The script pins the same Elecrow vendor commit and ArduinoJson 7.4.2 (commit `733bc4ee82630c88c0a619a883cd3a206efae977`). It generates the font atlas from macOS Arial / Arial Bold (as in revision H) with Pillow 13.0.0. If using the existing isolated CLI install, export its `ARDUINO_DIRECTORIES_*` variables and set `ARDUINO_CLI` to the executable path.
+
+Firmware builds reject other CLI or installed core versions. All modes check the generated atlas against the tested SHA-256 in `make_fonts.py` before writing it. If it differs, check the local fonts and Pillow version. Only update the digest after inspecting all previews and confirming panel legibility. Do not redistribute the fonts or generated atlas.
+
+From the repository root:
+
+```sh
+python3 -m venv .dashboard-build/venv
+.dashboard-build/venv/bin/pip install Pillow==13.0.0
+export PYTHON="$PWD/.dashboard-build/venv/bin/python"
+arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core install esp32:esp32@2.0.17 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+./dashboard/run.sh test
+./dashboard/run.sh preview
+./dashboard/run.sh build --example
+```
+
+`test` uses the real Dashboard refresh with synthetic provider responses and a fixed clock, with no provider requests. `preview` runs the same tests and writes native monochrome `current.png`, `unavailable.png` and `snow.png` under `.dashboard-build/`, through exactly the same renderer as the firmware. The fixture label identifies test-only output. The first invocation fetches pinned dependencies; subsequent host runs work offline. `build --example` compiles the actual network-enabled sketch using placeholder configuration, for verification only; do not upload it.
+
+Example and configured builds have separate sketches, compiler caches and outputs. `build --example` writes `.dashboard-build/example/firmware/dashboard.ino.bin` only for verification. The upload candidate is `.dashboard-build/configured/firmware/dashboard.ino.bin` after a successful configured build. Ignore any legacy `.dashboard-build/firmware/` output: it may contain an example image.
+
+For a configured build:
+
+```sh
+umask 077
+cp dashboard/config.example.h dashboard/config.local.h
+# Edit config.local.h privately; do not paste the values into logs or issues.
+./dashboard/run.sh build
+```
+
+Set `WifiSsid`, `WifiPassword` (2.4 GHz WLAN), fixed Home Location latitude/longitude in decimal degrees, the public neighborhood-level `HomeLocation` label (short enough to fit the header), `TimeZone` as a POSIX TZ rule, and `RefreshSeconds` (60–86400). The default `EST5EDT,M3.2.0/2,M11.1.0/2` represents America/New_York with US daylight saving transitions. The device uses SNTP UTC and formats local time from the TZ rule. Use the provider's IANA timezone for future forecast queries. Do not commit `config.local.h`, the generated `.dashboard-build/` tree, firmware images, or compiler logs from a private build: the binary embeds configuration. Both paths are ignored; the build folder is owner-only. Build with `--example` for review and CI.
+
+## Physical upload and recovery — orchestrator only
+
+The sketch uses the pinned vendor driver and the demo's landscape rotation, mapping the native 792-column bitmap to the controller's 800-column buffer. After each refresh it sleeps the panel controller. Arduino's `default_8MB` setting is used only for compilation; **do not upload the generated bootloader or partition table**. The actual tested panel has its own factory layout, with the application starting at `0x10000`.
+
+The network-enabled app is larger than the static demo, so the existing 512 KiB original backup is insufficient to recover the entire app write region. Before any upload:
+
+1. Identify the actual USB port, chip, flash size and partition table using the read-only inspection workflow in the panel-demo documentation. Confirm the factory app partition offset and size from the device table, not Arduino's build maximum. Preserve the existing original backup.
+2. Calculate the new application binary size and round it up to a 4096-byte sector boundary. Confirm that the entire range starting at the verified app offset fits the actual app partition. If not, stop; do not repartition.
+3. Privately back up and verify the complete pre-upgrade 8 MB flash (or at least the entire sector-rounded write region plus bootloader and partition table). Use 115200 baud as in the demo, keep the backup off git, and verify its size/hash. Confirm recovery is possible before proceeding.
+4. Only after the orchestrator authorizes physical acceptance, write **only** `.dashboard-build/configured/firmware/dashboard.ino.bin` at the verified app offset using the demo's `esptool.py ... write_flash` command. Never use a generic Arduino upload or erase-all. Restore the exact changed app sectors from the pre-upgrade backup at the same verified offset to undo the upload; the original demo backup can subsequently restore the original demo-modified sectors. Do not overwrite either backup.
+
+Physical acceptance still needs the real configured build, successful Wi-Fi and provider access (including ESP32 TLS validation and complete chunked response reads), synchronized local time, correct panel geometry/legibility, a second automatic refresh, wall USB operation and recovery after network/power loss. No device is flashed by the scripts. The orchestrator owns these checks.
