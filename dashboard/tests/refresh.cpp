@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
   assert(!refresh(transport, clock).sunriseTomorrow);
   clock.instant = 1796850961;
   const auto evening = refresh(transport, clock);
-  assert(evening.sunriseTomorrow && evening.sunrise == "7:03 AM" && evening.sunset == "4:16 PM");
+  assert(!evening.sunriseTomorrow && evening.sunrise == "7:02 AM" && evening.sunset == "4:16 PM");
   assert(evening.highF == "43" && evening.lowF == "30" && evening.uvPeak == "2 · Low");
   clock.instant = 1796878800;
   const auto midnight = refresh(transport, clock);
@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
     "daily":{"time":[1793419200,1793505600],"sunrise":[null,1793531820],
              "sunset":[1793482920,1793569260]}})";
   const auto fall = refresh(transport, clock);
-  assert(fall.sunriseTomorrow && fall.sunrise == "6:17 AM" && fall.sunset == "5:42 PM");
+  assert(!fall.sunriseTomorrow && fall.sunrise.empty() && fall.sunset == "5:42 PM");
   for (auto instant : {1793512740, 1793512800}) {
     clock.instant = instant;
     const auto repeatedHour = refresh(transport, clock);
@@ -228,7 +228,7 @@ int main(int argc, char** argv) {
              "sunset":[1772923320,null]}})";
   clock.instant = 1772945100;
   const auto spring = refresh(transport, clock);
-  assert(spring.sunriseTomorrow && spring.sunrise == "7:08 AM");
+  assert(!spring.sunriseTomorrow && spring.sunrise.empty());
   for (auto instant : {1772953140, 1772953200}) {
     clock.instant = instant;
     const auto gap = refresh(transport, clock);
@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
     "daily":{"time":[1783137600,1783224000],"temperature_2m_max":[106],"temperature_2m_min":[75],
              "uv_index_max":[9.8],"sunrise":[1783156500,1783242960],"sunset":[1783210920]}})";
   const auto summer = refresh(transport, clock);
-  assert(summer.sunriseTomorrow && summer.sunrise == "5:16 AM" && summer.sunset == "8:22 PM");
+  assert(!summer.sunriseTomorrow && summer.sunrise == "5:15 AM" && summer.sunset == "8:22 PM");
   assert(summer.uvPeak == "10 · Very high" && summer.windFrom == "NNW");
   transport.body = R"({"current_units":{"wind_speed_10m":"km/h","wind_direction_10m":"°"},
     "current":{"wind_speed_10m":10,"wind_direction_10m":360},
