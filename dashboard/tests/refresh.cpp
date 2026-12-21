@@ -1,4 +1,5 @@
 #include "dashboard.h"
+#include "recovery.h"
 #include "render.h"
 #include <cassert>
 #include <cstdlib>
@@ -15,6 +16,18 @@ struct FixtureClock : Clock {
   bool available = true;
   std::time_t instant = 1796829300;
   bool now(std::time_t& result) override { result = instant; return available; }
+};
+
+struct SimulatedResponse {
+  uint32_t tick = 0;
+  uint32_t now() const { return tick; }
+  void wait() { tick += 10; }
+  bool receive(uint32_t readyAt) {
+    const auto start = tick;
+    return withinDeadline(*this, 100, [&] {
+      return tick - start >= readyAt ? Poll::Done : Poll::Pending;
+    });
+  }
 };
 
 void preview(const char* path, const Dashboard& dashboard) {
@@ -66,6 +79,21 @@ int main(int argc, char** argv) {
   const auto rising = refresh(transport, tideClock, &tides);
   assert(rising.tide.status == TideStatus::Rising);
   assert(rising.tide.nextHigh == "1:00 AM EDT" && rising.tide.nextLow == "5:44 AM");
+  struct StalledWeather : FixtureTransport {
+    SimulatedResponse response;
+    bool fetch(std::string& result) override {
+      return response.receive(200) && FixtureTransport::fetch(result);
+    }
+  } stalledWeather;
+  struct SlowTides : FixtureTides {
+    SimulatedResponse response;
+    bool fetch(const std::string& url, std::string& body) override {
+      return response.receive(80) && FixtureTides::fetch(url, body);
+    }
+  } slowTides;
+  const auto weatherStalled = refresh(stalledWeather, tideClock, &slowTides);
+  assert(!weatherStalled.weatherAvailable && weatherStalled.tide.status == TideStatus::Rising);
+  assert(stalledWeather.response.tick == 100 && slowTides.response.tick == 160);
   tideClock.instant -= 60;
   const auto crossing = refresh(transport, tideClock, &tides);
   assert(crossing.tide.nextHigh == "Sun 1:00 AM EDT");
