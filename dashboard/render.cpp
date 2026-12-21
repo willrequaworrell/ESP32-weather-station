@@ -270,4 +270,25 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   centered(630, labelY + 32, readingOrDash(dashboard.sunset), daylightTime);
   canvas.moon(743, 246, dashboard.moonPhase);
 }
+
+void renderWifiSetup(Bitmap& bitmap, const std::string& ssid, const std::string& secret,
+                     const char* address, int qrSize, void* qr,
+                     bool (*qrBlack)(void*, int, int)) {
+  Canvas canvas(bitmap);
+  if (ssid.empty()) {
+    canvas.text(28, 85, "Wi-Fi Setup is closed", displayTime, true);
+    canvas.text(28, 131, "Hold the Home button for 3 seconds or unplug and plug back in to try again.", rangeFont, true);
+    return;
+  }
+  canvas.text(266, 50, "Set up Fogland Wi-Fi", displayTime, true);
+  canvas.text(266, 89, "Scan the code with your iPhone Camera, then tap Join.", rangeFont, true);
+  canvas.text(266, 124, "Or open Settings > Wi-Fi and join:", rangeFont, true);
+  canvas.text(266, 158, ssid, condition, true);
+  canvas.text(266, 191, "Password: " + secret, condition, true);
+  canvas.text(266, 230, std::string("If setup doesn't open, go to http://") + address, rangeFont, true);
+  constexpr int Scale = 6;
+  for (int row = 0; row < qrSize; ++row)
+    for (int col = 0; col < qrSize; ++col)
+      if (qrBlack(qr, col, row)) canvas.rectangle(28 + col * Scale, 32 + row * Scale, Scale, Scale, true);
+}
 }

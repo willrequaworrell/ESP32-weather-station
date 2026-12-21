@@ -79,9 +79,22 @@ cp dashboard/config.example.h dashboard/config.local.h
 ./dashboard/run.sh build
 ```
 
-List one or more 2.4 GHz networks in `WifiNetworks` as `{ssid, password}` pairs. Remove unused rows. Existing `WifiSsid` / `WifiPassword` configurations work unchanged. To migrate, replace those two declarations with the example's `DASHBOARD_HAS_WIFI_NETWORKS` define and array, and include `saved_wifi.h` above `namespace config`. Adding credentials or changing priority requires a new private build and upload.
+Wi-Fi credentials are no longer firmware configuration. Remove legacy `WifiSsid` / `WifiPassword` or `WifiNetworks` declarations from older local configs before any configured build. The station stores one validated network in its `saved-wifi` NVS namespace, separate from firmware and the tide cache. An app-only update does not erase existing NVS. Multi-network management is tracked in #20.
 
-On boot or disconnection the station tries networks in order, allowing up to 15 seconds per network, then waits 30 seconds after an unsuccessful pass before retrying. It stays connected even if internet access fails or a higher-priority network returns. For testing with both networks broadcasting, put the phone hotspot first in the build, enable it and reboot. Turn it off to check reconnection to ordinary Wi-Fi without reflashing. Reboot with the hotspot on to select it again. The Dashboard updates on its normal refresh schedule.
+With Saved Wi-Fi, the station reconnects on boot and retries after outages without opening Wi-Fi Setup. The active-low Home button (GPIO 2 in Elecrow's pinned `5.79_key` example) opens setup after a three-second hold; short press is reserved for #25 diagnostics. A successful new setup replaces the one saved network. A rejected password or an idle timeout leaves the saved entry unchanged.
+
+### First-use iPhone verification (#7, outstanding)
+
+The setup screen uses ricmoo/QRCode, pinned by commit in `run.sh`; the portal itself has no external dependencies.
+
+Use a station with empty Saved Wi-Fi and USB wall power. Do not erase a household's saved entry just to run the checklist.
+
+1. Scan the panel QR with iPhone Camera, tap Join, and confirm the temporary network requires its displayed password. Note whether iOS opens the setup page automatically.
+2. Test the fallback independently: join from Settings → Wi-Fi using the displayed name and password, then open `http://192.168.4.1/` in Safari. Confirm the page works without external resources.
+3. Select a nearby 2.4 GHz network and try the wrong password. Confirm the page explains the failure and allows a retry. Then use the correct password and confirm the Setup Network closes and the Dashboard replaces the setup screen. Repeat with the router's internet uplink unavailable, then restore internet and confirm the Dashboard recovers without repeating setup.
+4. Power-cycle and confirm automatic reconnection without setup. Turn off the router and confirm setup does not start; restore it and check recovery.
+   While the router is off, verify a three-second Home hold opens setup after any in-flight refresh or reconnect finishes. During a failed join, also check whether the ESP32's shared AP/station radio disconnects the iPhone when changing channels; if it does, rejoin the Setup Network and verify that the retry page is reachable.
+5. With an empty station, leave setup idle for ten minutes and verify that the AP closes and the panel explains how to restart. Verify short press does not open setup, a three-second Home hold does, and a power cycle from this empty state opens it again. Also verify the hold while connected. Check QR readability and the manual text on the real panel; avoid sharing photos that show a live setup secret.
 
 Wi-Fi selection never changes the Home Location. Set fixed latitude/longitude in decimal degrees, the public neighborhood-level `HomeLocation` label (short enough to fit the header), `TimeZone` as a POSIX TZ rule, and `RefreshSeconds` (60–86400). The default `EST5EDT,M3.2.0/2,M11.1.0/2` represents America/New_York with US daylight saving transitions. The device uses SNTP UTC and formats local time from the TZ rule. Use the provider's IANA timezone for future forecast queries. Do not commit `config.local.h`, the generated `.dashboard-build/` tree, firmware images, or compiler logs from a private build: the binary embeds configuration. Both paths are ignored; the build folder is owner-only. Build with `--example` for review and CI.
 
