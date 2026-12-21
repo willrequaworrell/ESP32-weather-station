@@ -3,6 +3,8 @@
 #include <Preferences.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
+#include <esp_sntp.h>
+#include <atomic>
 #include "EPD.h"
 #include "config.local.h"
 #include "provider_roots.h"
@@ -33,12 +35,21 @@ StationRadio radio;
 WifiRetry wifi;
 
 class NetworkClock : public Clock {
+  static std::atomic<std::time_t> synchronizedAt;
+  static void onSync(struct timeval* instant) { synchronizedAt.store(instant->tv_sec); }
 public:
+  std::time_t lastSync() const { return synchronizedAt.load(); }
+  void begin() {
+    sntp_set_time_sync_notification_cb(onSync);
+    configTzTime(config::TimeZone, "pool.ntp.org", "time.nist.gov");
+  }
   bool now(std::time_t& time) override {
+    if (lastSync() < EarliestValidTime) return false;
     time = std::time(nullptr);
     return time >= EarliestValidTime;
   }
 };
+std::atomic<std::time_t> NetworkClock::synchronizedAt{0};
 
 bool httpsGet(const char* url, const char* roots, size_t limit, std::string& body) {
   esp_http_client_config_t httpConfig{};
@@ -130,7 +141,7 @@ void connectAndSynchronize() {
   wifi.connect(radio, config::WifiNetworks);
   if (!radio.connected()) return;
   if (!timeConfigured) {
-    configTzTime(config::TimeZone, "pool.ntp.org", "time.nist.gov");
+    networkClock.begin();
     timeConfigured = true;
   }
   const auto start = millis();
@@ -149,8 +160,8 @@ void refreshPanel() {
   connectAndSynchronize();
   wasOnline = radio.connected();
   Serial.println(wasOnline ? "Wi-Fi connected" : "Wi-Fi offline");
-  lastRefreshStart = millis();
   const auto dashboard = refreshCycle.update(transport, networkClock, tides, wasOnline);
+  lastRefreshStart = millis();
   hadTime = dashboard.timeAvailable;
   renderDashboard(bitmap, dashboard, config::HomeLocation);
   initializePanel();

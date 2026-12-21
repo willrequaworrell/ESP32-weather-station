@@ -107,7 +107,7 @@ public:
 
   void forecastSlot(const ForecastSlot& slot, int center) {
     text(center - textWidth(slot.localTime, small) / 2, 226, slot.localTime, small, true);
-    if (!slot.temperatureAvailable) {
+    if (!slot.temperatureAvailable && slot.icon == Icon::Unavailable) {
       text(center - textWidth("Unavailable", small) / 2, 250, "Unavailable", small, true);
       return;
     }
@@ -119,7 +119,7 @@ public:
       weatherIcon(slot.icon, 0, 0);
       transform = nullptr;
     }
-    const auto degrees = std::to_string(slot.fahrenheit) + "°";
+    const auto degrees = slot.temperatureAvailable ? std::to_string(slot.fahrenheit) + "°" : "--";
     const auto& font = textWidth(degrees, condition) <= 48 ? condition : heading;
     text(center + 19 - textWidth(degrees, font) / 2, 251, degrees, font, true);
   }
@@ -231,11 +231,11 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
     const int left = temperatureCenter - (width + Canvas::textWidth("°F", displayTime)) / 2;
     canvas.text(left, 105, digits, style.font, false);
     canvas.text(left + width, style.unitBaseline, "°F", displayTime, false);
-    canvas.weatherIcon(dashboard.icon, conditionCenter, 79);
-    canvas.centeredCaption(conditionCenter, dashboard.condition, 119, condition, heading);
   } else {
-    canvas.text(24, 97, "Weather unavailable", condition, false, 247);
+    canvas.centeredCaption(temperatureCenter, "--", 97, condition, heading);
   }
+  canvas.weatherIcon(dashboard.icon, conditionCenter, 79);
+  canvas.centeredCaption(conditionCenter, readingOrDash(dashboard.condition), 119, condition, heading);
   const auto extreme = [](const std::string& value) { return value.empty() ? "--" : value + "°"; };
   const auto range = "H " + extreme(dashboard.highF) + "   L " + extreme(dashboard.lowF);
   canvas.centeredCaption(temperatureCenter, range, 120, rangeFont, small);
