@@ -3,12 +3,6 @@
 #include <vector>
 #include "saved_wifi.h"
 
-namespace config {
-constexpr char WifiSsid[] = "house";
-constexpr char WifiPassword[] = "test-house";
-}
-#include "legacy_wifi_config.h"
-
 using namespace coastal;
 constexpr WifiNetwork networks[] = {{"phone", "test-phone"}, {"house", "test-house"}};
 
@@ -67,8 +61,4 @@ int main() {
   wifi.connect(offline, networks);
   assert(offline.connected() && offline.attempts.size() == 3);
 
-  Radio legacy;
-  legacy.available = "house";
-  joinSavedWifi(legacy, config::WifiNetworks);
-  assert(legacy.connected() && legacy.attempts.size() == 1);
 }

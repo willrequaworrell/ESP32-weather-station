@@ -23,6 +23,8 @@ case "${1:-}" in
   test|preview)
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/setup.cpp -o "$build/setup-test"
+    "$build/setup-test"
     output="$build"
     if [[ "$1" == preview ]]; then
       case "${2:-}" in
@@ -66,6 +68,7 @@ PY
     fi
     clone_at https://github.com/Elecrow-RD/CrowPanel-ESP32-5.79-E-paper-HMI-Display-with-272-792.git \
       "$build/vendor" 453aa9ec9ccb94bc0c91c81c68eaeef851317aee
+    clone_at https://github.com/ricmoo/QRCode.git "$build/QRCode" eafbde494979abc2445c363cc2602230bcbe299c
     case "${2:-}" in
       --example) target="$build/example"; config=dashboard/config.example.h ;;
       --example-dev) target="$build/example-dev"; config=dashboard/config.example.h ;;
@@ -76,7 +79,9 @@ PY
     sketch="$target/dashboard"
     mkdir -p "$sketch"
     cp dashboard/tide.{h,cpp} dashboard/tide_graph.h "$sketch/"
-    cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/{saved_wifi,legacy_wifi_config}.h "$build/fonts.h" "$sketch/"
+    cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/saved_wifi.h \
+      dashboard/{wifi_setup,home_button}.h dashboard/{setup_portal,wifi_store}.{h,cpp} "$build/fonts.h" "$sketch/"
+    cp "$build/QRCode/src/"qrcode.{c,h} "$sketch/"
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
     for file in EPD.cpp EPD.h EPD_Init.cpp EPD_Init.h EPDfont.h spi.cpp spi.h; do
