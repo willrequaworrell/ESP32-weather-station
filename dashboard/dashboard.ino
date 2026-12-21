@@ -3,6 +3,10 @@
 #include <Preferences.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
+#include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <esp_sntp.h>
+#include <atomic>
 #include "EPD.h"
 #include "config.local.h"
 #include "provider_roots.h"
@@ -31,6 +35,25 @@ struct StationRadio {
 
 StationRadio radio;
 WifiRetry wifi;
+Diagnostics diagnostics;
+DiagnosticsButton homeButton;
+constexpr int HomePin = 2;
+std::atomic<unsigned> pendingToggle{0};
+std::atomic<std::time_t> lastSync{0};
+bool showingDiagnostics = false;
+
+void sampleHome(void*) {
+  if (homeButton.sample(digitalRead(HomePin) == LOW, millis()))
+    pendingToggle.fetch_xor(1);
+}
+
+bool applyDiagnosticsToggle() {
+  if (!pendingToggle.exchange(0)) return false;
+  showingDiagnostics = !showingDiagnostics;
+  return true;
+}
+
+void recordTimeSync(struct timeval* time) { lastSync.store(time->tv_sec); }
 
 class NetworkClock : public Clock {
 public:
@@ -71,6 +94,13 @@ bool httpsGet(const char* url, const char* roots, size_t limit, std::string& bod
   return received;
 }
 
+bool timedHttpsGet(RequestStats& stats, const char* url, const char* roots, size_t limit, std::string& body) {
+  const auto start = millis();
+  const bool success = httpsGet(url, roots, limit, body);
+  stats.record(millis() - start);
+  return success;
+}
+
 class OpenMeteoTransport : public WeatherTransport {
   NetworkClock& clock;
 public:
@@ -86,7 +116,7 @@ public:
              "&hourly=temperature_2m,weather_code,is_day&timeformat=unixtime&timezone=auto&forecast_days=2"
              "&temperature_unit=fahrenheit&wind_speed_unit=mph",
              config::Latitude, config::Longitude);
-    return httpsGet(url, WeatherRoots, MaxBodyBytes, body);
+    return timedHttpsGet(diagnostics.weatherRequests, url, WeatherRoots, MaxBodyBytes, body);
   }
 };
 
@@ -94,7 +124,8 @@ constexpr size_t MaxTideBodyBytes = 12 * 1024;
 class NoaaTransport : public TideTransport {
 public:
   bool fetch(const std::string& url, std::string& body) override {
-    return radio.connected() && httpsGet(url.c_str(), TideRoot, MaxTideBodyBytes, body);
+    if (!radio.connected()) return false;
+    return timedHttpsGet(diagnostics.tideRequests, url.c_str(), TideRoot, MaxTideBodyBytes, body);
   }
 };
 NoaaTransport tides;
@@ -121,6 +152,7 @@ NetworkClock networkClock;
 OpenMeteoTransport transport(networkClock);
 Bitmap bitmap;
 uint8_t framebuffer[EPD_W * EPD_H / 8];
+Dashboard dashboard;
 unsigned long lastRefreshStart;
 bool timeConfigured = false;
 bool wasOnline = false;
@@ -145,19 +177,47 @@ void initializePanel() {
   EPD_FastMode1Init();
 }
 
-void refreshPanel() {
-  connectAndSynchronize();
-  wasOnline = radio.connected();
-  Serial.println(wasOnline ? "Wi-Fi connected" : "Wi-Fi offline");
-  lastRefreshStart = millis();
-  const auto dashboard = refreshCycle.update(transport, networkClock, tides, wasOnline);
-  hadTime = dashboard.timeAvailable;
-  renderDashboard(bitmap, dashboard, config::HomeLocation);
+void showPanel() {
+  if (showingDiagnostics) {
+    diagnostics.uptimeSeconds = esp_timer_get_time() / 1000000;
+    diagnostics.online = radio.connected();
+    diagnostics.rssi = diagnostics.online ? WiFi.RSSI() : 0;
+    diagnostics.syncedAt = lastSync.load();
+    constexpr auto InternalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    diagnostics.freeHeap = heap_caps_get_free_size(InternalHeap);
+    diagnostics.minHeap = heap_caps_get_minimum_free_size(InternalHeap);
+    diagnostics.largestBlock = heap_caps_get_largest_free_block(InternalHeap);
+    ++diagnostics.diagnosticsRefreshes;
+    renderDiagnostics(bitmap, diagnostics.rows());
+  } else {
+    ++diagnostics.dashboardRefreshes;
+    renderDashboard(bitmap, dashboard, config::HomeLocation);
+  }
   initializePanel();
   EPD_ShowPicture(0, 0, Width, Height, bitmap.data(), WHITE);
   EPD_Display(framebuffer);
   EPD_FastUpdate();
   EPD_DeepSleep();
+}
+
+void refreshPanel() {
+  connectAndSynchronize();
+  wasOnline = radio.connected();
+  Serial.println(wasOnline ? "Wi-Fi connected" : "Wi-Fi offline");
+  lastRefreshStart = millis();
+  dashboard = refreshCycle.update(transport, networkClock, tides, wasOnline);
+  hadTime = dashboard.timeAvailable;
+  diagnostics.weatherAt = refreshCycle.weatherLastUpdate();
+  diagnostics.tideAt = refreshCycle.tideLastUpdate();
+  diagnostics.weatherRetrying = refreshCycle.weatherRetrySeconds() != 0;
+  diagnostics.tideRetrying = refreshCycle.tideRetrySeconds() != 0;
+  diagnostics.weatherProblem = dashboard.weatherStale ? WeatherProblem::Stale :
+                               dashboard.weatherPartial ? WeatherProblem::Partial :
+                               !dashboard.weatherAvailable ? WeatherProblem::Unavailable : WeatherProblem::None;
+  diagnostics.tideProblem = dashboard.tideStale ? TideProblem::Stale :
+                            !dashboard.tide.now ? TideProblem::Unavailable : TideProblem::None;
+  applyDiagnosticsToggle();
+  showPanel();
   const auto warning = dashboard.weatherWarning();
   Serial.println(*warning ? warning : "Weather available");
   if (refreshCycle.weatherRetrySeconds()) Serial.printf("Weather retry in %u s from tick\n", refreshCycle.weatherRetrySeconds());
@@ -179,6 +239,14 @@ void setup() {
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   WiFi.mode(WIFI_STA);
+  sntp_set_time_sync_notification_cb(recordTimeSync);
+  pinMode(HomePin, INPUT_PULLUP);
+  esp_timer_create_args_t buttonArgs{};
+  buttonArgs.callback = sampleHome;
+  esp_timer_handle_t buttonTimer;
+  if (esp_timer_create(&buttonArgs, &buttonTimer) != ESP_OK ||
+      esp_timer_start_periodic(buttonTimer, 10000) != ESP_OK)
+    Serial.println("Diagnostics button unavailable");
   initializePanel();
   EPD_Display_Clear();
   EPD_Update();
@@ -186,6 +254,7 @@ void setup() {
 }
 
 void loop() {
+  if (applyDiagnosticsToggle()) showPanel();
   if (!radio.connected()) {
     wasOnline = false;
     connectAndSynchronize();

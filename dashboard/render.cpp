@@ -204,6 +204,16 @@ public:
 #include "tide_graph.h"
 }
 
+void renderDiagnostics(Bitmap& bitmap, const DiagnosticsRows& rows) {
+  Canvas canvas(bitmap);
+  canvas.rectangle(0, 0, Width, 37, true);
+  canvas.text(16, 25, "Station diagnostics", heading, true);
+  const std::string back = "Short press HOME to return";
+  canvas.text(Width - 16 - Canvas::textWidth(back, heading), 25, back, heading, true);
+  for (size_t index = 0; index < rows.size(); ++index)
+    canvas.text(16, 60 + 24 * index, rows[index], heading, false, Width - 32);
+}
+
 void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::string& homeLocation) {
   Canvas canvas(bitmap);
   std::string freshness;

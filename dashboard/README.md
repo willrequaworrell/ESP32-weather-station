@@ -45,6 +45,16 @@ The build verifies the checksums of [ISRG Root X1 and X2](https://letsencrypt.or
 
 Reconnection can delay a scheduled refresh by up to 15 seconds per network (including rejected credentials), plus up to 10 seconds for initial clock sync. The HTTP client's 10-second timeout applies per network operation, **not to the whole request**. DNS, connection, TLS, headers and repeated reads can add up. The body reader (4 KiB weather, 12 KiB per NOAA response) checks a 15-second elapsed budget after headers and between reads; it cannot interrupt a blocking call. Failures leave applicable cached data visible or show unavailable. Serial reports connectivity, HTTP failures, provider state and retry timing without coordinates, URLs, response bodies or credentials.
 
+## Diagnostics and wall-power soak
+
+Briefly press and release HOME to show Station diagnostics. Short-press again to return to the Dashboard. Holds of three seconds or longer do not open or close diagnostics; that gesture is reserved for setup (#19). The button is sampled while other work runs, but the screen changes when the current firmware operation yields (#24 covers bounded waits).
+
+For the wall-power soak, photograph diagnostics at the start, at regular intervals (for example daily), after an outage and at the end. Return to the Dashboard between readings. Compare uptime and the firmware build ID first: a restart resets uptime, heap minimum and counters. With the same boot, compare free internal heap and the largest free internal block at similar points in the refresh cycle, watch for a falling minimum, and compare the last and maximum HTTPS durations and request counts by provider. The NOAA count includes each response requested (not each logical tide refresh). Panel counts exclude the initial clear and count Dashboard and diagnostics draws separately. There is no stored history: the photos are the trend record, no computer required.
+
+Last Update shows the latest complete weather refresh and the latest validated NOAA prediction fetch (including a restored tide cache), not report age. Last time sync records the most recent SNTP notification since boot. The firmware update failure flag is an optional input for future update handling; no OTA is enabled. Diagnostics use only numeric measurements, build ID and fixed messages, never SSIDs, passwords, URLs or update error text.
+
+On the device (#7 / #29), confirm HOME is the expected physical control, check short/long presses and return, photograph the panel for legibility, and compare snapshots during an outage and after recovery. Verify neither the photos nor serial capture disclose credentials.
+
 ## Configuration and build (macOS)
 
 Reuse the toolchain from the [panel demo](../prototypes/panel-demo/README.md): Arduino CLI 1.2.2, ESP32 Arduino core 2.0.17 and Python. The script pins the same Elecrow vendor commit and ArduinoJson 7.4.2 (commit `733bc4ee82630c88c0a619a883cd3a206efae977`). It generates the font atlas from macOS Arial / Arial Bold (as in revision H) with Pillow 13.0.0. If using the existing isolated CLI install, export its `ARDUINO_DIRECTORIES_*` variables and set `ARDUINO_CLI` to the executable path.

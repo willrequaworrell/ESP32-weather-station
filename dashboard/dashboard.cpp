@@ -207,6 +207,7 @@ void DashboardRefresh::updateWeather(WeatherTransport& transport, std::time_t no
     if (!transport.fetch(body)) body.clear();
     const auto candidate = projectWeather(body, now, now);
     const bool success = complete(candidate);
+    if (success) weatherSuccessAt = now;
     if (success || (candidate.hasWeather() && (now - weatherAt >= CurrentLifetime ||
         !projectWeather(weather, now, weatherAt).weatherAvailable))) {
       weather.swap(body);
