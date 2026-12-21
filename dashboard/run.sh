@@ -21,6 +21,8 @@ clone_at https://github.com/bblanchon/ArduinoJson.git "$build/ArduinoJson" 733bc
 
 case "${1:-}" in
   test|preview)
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/diagnostics.cpp dashboard/tests/diagnostics.cpp -o "$build/diagnostics-test"
+    "$build/diagnostics-test"
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
     output="$build"
@@ -77,6 +79,10 @@ PY
     mkdir -p "$sketch"
     cp dashboard/tide.{h,cpp} dashboard/tide_graph.h "$sketch/"
     cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/{saved_wifi,legacy_wifi_config}.h "$build/fonts.h" "$sketch/"
+    cp dashboard/diagnostics.{h,cpp} "$sketch/"
+    version=$(git rev-parse --short=12 HEAD)
+    if [[ -n $(git status --porcelain -- dashboard) ]]; then version="$version-dev"; fi
+    printf '#pragma once\n#define FIRMWARE_VERSION "%s"\n' "$version" > "$sketch/firmware_version.h"
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
     for file in EPD.cpp EPD.h EPD_Init.cpp EPD_Init.h EPDfont.h spi.cpp spi.h; do

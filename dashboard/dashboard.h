@@ -54,6 +54,8 @@ public:
   unsigned nextDisplaySeconds() const;
   unsigned weatherRetrySeconds() const { return weatherRetry.remaining(lastClock); }
   unsigned tideRetrySeconds() const { return tideRetry.remaining(lastClock); }
+  std::time_t weatherLastUpdate() const { return weatherSuccessAt; }
+  std::time_t tideLastUpdate() const { return tideAt; }
 private:
   void updateWeather(WeatherTransport&, std::time_t now);
   void updateTides(TideTransport&, std::time_t now);
@@ -69,6 +71,7 @@ private:
   TideStorage* storage;
   std::string weather;
   std::time_t weatherAt = 0;
+  std::time_t weatherSuccessAt = 0;
   TideWindow window;
   std::time_t tideAt = 0;
 };
