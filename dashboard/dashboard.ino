@@ -3,12 +3,17 @@
 #include <Preferences.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
+#include <esp_timer.h>
+#include <atomic>
 #include "EPD.h"
 #include "config.local.h"
 #include "provider_roots.h"
-#include "legacy_wifi_config.h"
 #include "dashboard.h"
 #include "render.h"
+#include "setup_portal.h"
+#include "home_button.h"
+#include "saved_wifi.h"
+#include "qrcode.h"
 
 namespace {
 using namespace coastal;
@@ -31,6 +36,31 @@ struct StationRadio {
 
 StationRadio radio;
 WifiRetry wifi;
+WifiStore wifiStore;
+SetupPortal portal;
+Credentials savedWifi;
+bool portalOpen = false;
+unsigned joinedAt = 0;
+bool waitingForAddress = false;
+constexpr int HomeButtonPin = 2;
+
+HomeButton homeButton;
+std::atomic<bool> setupRequested{false};
+esp_timer_handle_t homeTimer = nullptr;
+
+void sampleHomeButton(void*) {
+  if (homeButton.sample(digitalRead(HomeButtonPin) == LOW, millis()) == HomePress::Hold)
+    setupRequested.store(true);
+}
+
+void startHomeButton() {
+  const esp_timer_create_args_t args = {sampleHomeButton, nullptr, ESP_TIMER_TASK, "home", true};
+  if (esp_timer_create(&args, &homeTimer) == ESP_OK &&
+      esp_timer_start_periodic(homeTimer, 10000) != ESP_OK) {
+    esp_timer_delete(homeTimer);
+    homeTimer = nullptr;
+  }
+}
 
 class NetworkClock : public Clock {
 public:
@@ -127,7 +157,12 @@ bool wasOnline = false;
 bool hadTime = false;
 
 void connectAndSynchronize() {
-  wifi.connect(radio, config::WifiNetworks);
+  if (waitingForAddress && !radio.connected() && millis() - joinedAt < ClockTimeoutMs) return;
+  waitingForAddress = false;
+  if (savedWifi.valid()) {
+    const WifiNetwork networks[] = {{savedWifi.ssid.c_str(), savedWifi.password.c_str()}};
+    wifi.connect(radio, networks);
+  }
   if (!radio.connected()) return;
   if (!timeConfigured) {
     configTzTime(config::TimeZone, "pool.ntp.org", "time.nist.gov");
@@ -145,6 +180,14 @@ void initializePanel() {
   EPD_FastMode1Init();
 }
 
+void showBitmap() {
+  initializePanel();
+  EPD_ShowPicture(0, 0, Width, Height, bitmap.data(), WHITE);
+  EPD_Display(framebuffer);
+  EPD_FastUpdate();
+  EPD_DeepSleep();
+}
+
 void refreshPanel() {
   connectAndSynchronize();
   wasOnline = radio.connected();
@@ -153,11 +196,7 @@ void refreshPanel() {
   const auto dashboard = refreshCycle.update(transport, networkClock, tides, wasOnline);
   hadTime = dashboard.timeAvailable;
   renderDashboard(bitmap, dashboard, config::HomeLocation);
-  initializePanel();
-  EPD_ShowPicture(0, 0, Width, Height, bitmap.data(), WHITE);
-  EPD_Display(framebuffer);
-  EPD_FastUpdate();
-  EPD_DeepSleep();
+  showBitmap();
   const auto warning = dashboard.weatherWarning();
   Serial.println(*warning ? warning : "Weather available");
   if (refreshCycle.weatherRetrySeconds()) Serial.printf("Weather retry in %u s from tick\n", refreshCycle.weatherRetrySeconds());
@@ -165,6 +204,29 @@ void refreshPanel() {
   Serial.println(dashboard.tideStale ? "Tides stale" : dashboard.tide.now ? "Tides available" : "Tides unavailable");
   Serial.println(dashboard.localDateTime.c_str());
   Serial.println(dashboard.timeAvailable ? "Clock available" : "Clock unavailable");
+}
+
+void showSetupClosed() {
+  renderWifiSetup(bitmap, {}, {}, SetupPortal::Address, 0, nullptr, nullptr);
+  showBitmap();
+}
+
+void startWifiSetup() {
+  portalOpen = portal.start();
+  if (!portalOpen) {
+    if (savedWifi.valid()) refreshPanel(); else showSetupClosed();
+    return;
+  }
+  const String payload = "WIFI:T:WPA;S:" + portal.networkName() + ";P:" + portal.setupSecret() + ";;";
+  constexpr uint8_t Version = 4;
+  uint8_t modules[qrcode_getBufferSize(Version)];
+  QRCode qr{};
+  const bool encoded = qrcode_initText(&qr, modules, Version, ECC_MEDIUM, payload.c_str()) == 0;
+  renderWifiSetup(bitmap, portal.networkName().c_str(), portal.setupSecret().c_str(), SetupPortal::Address,
+                  encoded ? qr.size : 0, &qr, [](void* code, int col, int row) {
+                    return qrcode_getModule(static_cast<QRCode*>(code), col, row);
+                  });
+  showBitmap();
 }
 }
 
@@ -176,16 +238,38 @@ void setup() {
   constexpr int PanelPowerPin = 7;
   pinMode(PanelPowerPin, OUTPUT);
   digitalWrite(PanelPowerPin, HIGH);
+  pinMode(HomeButtonPin, INPUT_PULLUP);
+  startHomeButton();
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   WiFi.mode(WIFI_STA);
   initializePanel();
   EPD_Display_Clear();
   EPD_Update();
-  refreshPanel();
+  savedWifi = wifiStore.load();
+  if (WifiSetup{}.startOnBoot(savedWifi)) startWifiSetup(); else refreshPanel();
 }
 
 void loop() {
+  if (!homeTimer) sampleHomeButton(nullptr);
+  const bool requested = setupRequested.exchange(false);
+  if (portalOpen) {
+    const auto state = portal.poll(wifiStore);
+    if (state == SetupState::Success || state == SetupState::Expired) {
+      portalOpen = false;
+      if (state == SetupState::Success) {
+        savedWifi = wifiStore.load();
+        joinedAt = millis();
+        waitingForAddress = true;
+      }
+      wifi = WifiRetry{};
+      if (savedWifi.valid()) refreshPanel(); else showSetupClosed();
+    }
+    delay(10);
+    return;
+  }
+  if (requested) { startWifiSetup(); return; }
+  if (!savedWifi.valid()) { delay(10); return; }
   if (!radio.connected()) {
     wasOnline = false;
     connectAndSynchronize();
@@ -194,5 +278,5 @@ void loop() {
   const auto elapsed = millis() - lastRefreshStart;
   if (elapsed >= refreshCycle.nextDisplaySeconds() * 1000UL ||
       (!wasOnline && radio.connected() && elapsed >= 30000UL) || (!hadTime && networkClock.now(instant))) refreshPanel();
-  delay(100);
+  delay(10);
 }
