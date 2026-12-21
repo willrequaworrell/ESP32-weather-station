@@ -43,7 +43,7 @@ Open-Meteo's [Forecast API](https://open-meteo.com/en/docs) meets the current an
 
 The build verifies the checksums of [ISRG Root X1 and X2](https://letsencrypt.org/certificates/). On December 15, 2026, the host verified `api.open-meteo.com` through YE1 → Root YE cross-signed by X2 → X2, with a further cross-sign to X1. The firmware depends on the server supplying a chain to one of these anchors. A chain ending only at self-signed Root YE would fail closed. Before changing roots, inspect the served chain with `openssl s_client -connect api.open-meteo.com:443 -servername api.open-meteo.com -showcerts </dev/null`, verify the issuer's published roots and checksums, and retest on the device. Never disable certificate or hostname verification.
 
-Reconnection can delay a scheduled refresh by up to 15 seconds per network (including rejected credentials), plus up to 10 seconds for initial clock sync. The HTTP client's 10-second timeout applies per network operation, **not to the whole request**. DNS, connection, TLS, headers and repeated reads can add up. The body reader (4 KiB weather, 12 KiB per NOAA response) checks a 15-second elapsed budget after headers and between reads; it cannot interrupt a blocking call. Failures leave applicable cached data visible or show unavailable. Serial reports connectivity, HTTP failures, provider state and retry timing without coordinates, URLs, response bodies or credentials.
+Reconnection can delay a scheduled refresh by up to 15 seconds per network (including rejected credentials), plus up to 10 seconds for initial clock sync. See **Stalls and recovery** for the HTTPS phase deadlines. The body cap is 4 KiB for weather and 12 KiB per NOAA response. Failures leave applicable cached data visible or show unavailable. Serial reports connectivity, HTTP failures, provider state and retry timing without coordinates, URLs, response bodies or credentials.
 
 ## Configuration and build (macOS)
 
@@ -87,7 +87,16 @@ Wi-Fi selection never changes the Home Location. Set fixed latitude/longitude in
 
 ## Physical upload and recovery — orchestrator only
 
-The sketch uses the pinned vendor driver and the demo's landscape rotation, mapping the native 792-column bitmap to the controller's 800-column buffer. After each refresh it sleeps the panel controller. Arduino's `default_8MB` setting is used only for compilation; **do not upload the generated bootloader or partition table**. The actual tested panel has its own factory layout, with the application starting at `0x10000`.
+The sketch uses the pinned vendor driver and the demo's landscape rotation, mapping the native 792-column bitmap to the controller's 800-column buffer. After each successful refresh it sleeps the panel controller. Arduino's `default_8MB` setting is used only for compilation; **do not upload the generated bootloader or partition table**. The actual tested panel has its own factory layout, with the application starting at `0x10000`.
+
+### Stalls and recovery (#24)
+
+- The Dashboard worker owns Wi-Fi reconnect, fetches, and panel I/O. The Arduino loop stays available for controls; when integrating #19, keep its handlers off the worker and coordinate radio and panel ownership rather than calling them from both tasks.
+- Per HTTPS request: target 10 seconds for connection (including TLS), 10 seconds for request write and response headers, and 15 seconds for the body. Deadlines do not slide when bytes trickle in. The pinned SDK can spend time in its synchronous DNS lookup or a connect poll before returning to the deadline check. Weather and NOAA use separate request budgets; NOAA may make two requests. A failed response cannot replace the last good data. No redirect or unverified TLS fallback is allowed.
+- A panel transaction has a shared 10-second BUSY deadline. The driver aborts the transaction and retries through hardware reset on the next scheduled refresh. A panel timeout does not reset the ESP32.
+- The Dashboard watchdog requests one restart after 180 seconds without a worker checkpoint. An RTC marker suppresses another application-watchdog restart until a cold boot or a checkpoint less than two seconds old after 10 minutes of uptime. If the worker hangs again before re-arming, it stays stopped rather than repeatedly rebooting. This does not replace the ESP32's built-in watchdogs or prove recovery from a system-wide failure. Ordinary timeouts count as completed work, not hangs.
+
+Record controlled hardware results alongside #7 before declaring the station gift-ready. With a separate test build and public fixtures, stall each provider independently at connect, headers and body; check that the other provider still updates and controls stay responsive. Repeat with slow responses inside and across the budgets, and with Wi-Fi or internet down. Simulate BUSY held active, then released; check that refresh aborts without a reboot and that the next refresh redraws. Inject a yielding worker hang; check one restart, no repeated application restart if the hang persists, and re-arming after healthy uptime. Remove all fault injection before the wall-power soak. No hardware checks have been run for this change.
 
 The network-enabled app is larger than the static demo, so the existing 512 KiB original backup is insufficient to recover the entire app write region. Before any upload:
 
