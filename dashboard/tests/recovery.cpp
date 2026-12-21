@@ -1,4 +1,5 @@
 #include "recovery.h"
+#include "home_button.h"
 #include <cassert>
 #include <cstdint>
 
@@ -11,6 +12,22 @@ struct FakeIo {
 };
 
 int main() {
+  HomeRequests home;
+  FakeIo stalled{0};
+  assert(!withinDeadline(stalled, 10000, [&] {
+    const auto now = stalled.now();
+    home.sample((now >= 100 && now < 200) || (now >= 1000 && now < 4500), now);
+    return Poll::Pending;
+  }));
+  assert(home.take() == HomePress::Hold);
+  assert(home.take() == HomePress::None);
+  home.sample(true, 10100);
+  home.sample(true, 10130);
+  home.sample(false, 10200);
+  home.sample(false, 10230);
+  assert(home.take() == HomePress::Short);
+  assert(home.take() == HomePress::None);
+
   FakeIo io{UINT32_MAX - 50};
   const auto start = io.now();
   assert(!withinDeadline(io, 100, [] { return Poll::Pending; }));

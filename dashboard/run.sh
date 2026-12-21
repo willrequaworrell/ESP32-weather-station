@@ -21,6 +21,10 @@ clone_at https://github.com/bblanchon/ArduinoJson.git "$build/ArduinoJson" 733bc
 
 case "${1:-}" in
   test|preview)
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/recovery.cpp -o "$build/recovery-test"
+    "$build/recovery-test"
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/diagnostics.cpp dashboard/tests/diagnostics.cpp -o "$build/diagnostics-test"
+    "$build/diagnostics-test"
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/setup.cpp -o "$build/setup-test"
@@ -82,11 +86,17 @@ PY
     cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/saved_wifi.h \
       dashboard/{wifi_setup,home_button}.h dashboard/{setup_portal,wifi_store}.{h,cpp} "$build/fonts.h" "$sketch/"
     cp "$build/QRCode/src/"qrcode.{c,h} "$sketch/"
+    cp dashboard/https.{h,cpp} dashboard/recovery.h "$sketch/"
+    cp dashboard/diagnostics.{h,cpp} "$sketch/"
+    version=$(git rev-parse --short=12 HEAD)
+    if [[ -n $(git status --porcelain -- dashboard) ]]; then version="$version-dev"; fi
+    printf '#pragma once\n#define FIRMWARE_VERSION "%s"\n' "$version" > "$sketch/firmware_version.h"
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
     for file in EPD.cpp EPD.h EPD_Init.cpp EPD_Init.h EPDfont.h spi.cpp spi.h; do
       cp "$vendor/$file" "$sketch/"
     done
+    patch -s "$sketch/EPD_Init.cpp" < dashboard/panel-busy.patch
     curl -fsSL https://letsencrypt.org/certs/isrgrootx1.pem -o "$build/root-x1.pem"
     curl -fsSL https://letsencrypt.org/certs/isrg-root-x2.pem -o "$build/root-x2.pem"
     curl -fsSL https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem -o "$build/tide.pem"

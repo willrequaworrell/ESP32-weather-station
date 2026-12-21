@@ -288,7 +288,9 @@ void DashboardRefresh::updateWeather(WeatherTransport& transport, Clock& clock, 
   }
   projectComingHours(candidate, incomingHours, received);
   if (useful) weatherAt = received;
-  weatherRetry.record(complete(candidate), received);
+  const bool success = complete(candidate);
+  if (success) weatherSuccessAt = received;
+  weatherRetry.record(success, received);
 }
 
 void DashboardRefresh::updateTides(TideTransport& tides, std::time_t now) {
@@ -322,6 +324,7 @@ Dashboard DashboardRefresh::update(WeatherTransport& transport, Clock& clock, Ti
     weatherRetry = {};
     tideRetry = {};
     if (weatherAt > now) weatherAt = 0;
+    if (weatherSuccessAt > now) weatherSuccessAt = 0;
     if (tideAt > now) tideAt = 0;
     if (temperature.reported > now) temperature = {};
     if (conditions.reported > now) conditions = {};

@@ -54,9 +54,10 @@ public:
   explicit DashboardRefresh(unsigned seconds, TideStorage* store = nullptr) : cadence(seconds), storage(store) {}
   Dashboard update(WeatherTransport&, Clock&, TideTransport&, bool online);
   unsigned nextDisplaySeconds() const;
-  std::time_t weatherLastUpdate() const { return weatherAt; }
+  std::time_t weatherLastUpdate() const { return weatherSuccessAt; }
   unsigned weatherRetrySeconds() const { return weatherRetry.remaining(lastClock); }
   unsigned tideRetrySeconds() const { return tideRetry.remaining(lastClock); }
+  std::time_t tideLastUpdate() const { return tideAt; }
 private:
   void updateWeather(WeatherTransport&, Clock&, std::time_t now);
   Dashboard projectWeather(std::time_t now) const;
@@ -84,6 +85,7 @@ private:
   std::map<std::time_t, ForecastSlot> hourly;
   std::map<std::string, Dashboard> daily;
   std::time_t weatherAt = 0;
+  std::time_t weatherSuccessAt = 0;
   TideWindow window;
   std::time_t tideAt = 0;
 };

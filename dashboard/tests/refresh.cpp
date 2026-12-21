@@ -360,6 +360,7 @@ int main(int argc, char** argv) {
     --tideClock.instant;
     const auto fresh = freshness.update(transport, tideClock, tides, true);
     assert(fresh.weatherAvailable && !fresh.weatherDelayed);
+    assert(freshness.weatherLastUpdate() == 0);
     assert(freshness.nextDisplaySeconds() == 1);
     ++tideClock.instant;
     const auto delayed = freshness.update(transport, tideClock, tides, true);

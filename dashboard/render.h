@@ -1,5 +1,6 @@
 #pragma once
 #include "dashboard.h"
+#include "diagnostics.h"
 #include <array>
 #include <cstdint>
 
@@ -11,4 +12,5 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
 void renderWifiSetup(Bitmap& bitmap, const std::string& ssid, const std::string& secret,
                      const char* address, int qrSize, void* qr,
                      bool (*qrBlack)(void*, int, int));
+void renderDiagnostics(Bitmap& bitmap, const DiagnosticsRows& rows);
 }
