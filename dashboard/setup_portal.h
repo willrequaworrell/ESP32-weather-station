@@ -8,7 +8,7 @@ class SetupPortal {
 public:
   SetupPortal();
   bool start();
-  SetupState poll(const WifiStore& store);
+  SetupState poll(const WifiStore& store, bool cancel);
   const String& networkName() const { return ssid; }
   const String& setupSecret() const { return secret; }
   static constexpr const char* Address = "192.168.4.1";

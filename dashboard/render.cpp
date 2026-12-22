@@ -207,11 +207,11 @@ public:
 void renderDiagnostics(Bitmap& bitmap, const DiagnosticsRows& rows) {
   Canvas canvas(bitmap);
   canvas.rectangle(0, 0, Width, 37, true);
-  canvas.text(16, 25, "Station diagnostics", heading, true);
-  const std::string back = "Short press HOME to return";
-  canvas.text(Width - 16 - Canvas::textWidth(back, heading), 25, back, heading, true);
+  canvas.text(16, 25, "Station diagnostics", heading, false);
+  const std::string back = "Tap MENU to return";
+  canvas.text(Width - 16 - Canvas::textWidth(back, heading), 25, back, heading, false);
   for (size_t index = 0; index < rows.size(); ++index)
-    canvas.text(16, 60 + 24 * index, rows[index], heading, false, Width - 32);
+    canvas.text(16, 60 + 24 * index, rows[index], heading, true, Width - 32);
 }
 
 void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::string& homeLocation) {
@@ -281,21 +281,31 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   canvas.moon(743, 246, dashboard.moonPhase);
 }
 
+void renderLoading(Bitmap& bitmap, bool connected) {
+  Canvas canvas(bitmap);
+  const char* title = connected ? "Wi-Fi connected" : "Worrell Weather Station";
+  const char* message = connected ? "Loading weather and tides..." : "Connecting to Wi-Fi...";
+  canvas.text((Width - Canvas::textWidth(title, displayTime)) / 2, 125, title, displayTime, true);
+  canvas.text((Width - Canvas::textWidth(message, condition)) / 2, 166, message, condition, true);
+}
+
 void renderWifiSetup(Bitmap& bitmap, const std::string& ssid, const std::string& secret,
                      const char* address, int qrSize, void* qr,
-                     bool (*qrBlack)(void*, int, int)) {
+                     bool (*qrBlack)(void*, int, int), const char* notice) {
   Canvas canvas(bitmap);
   if (ssid.empty()) {
     canvas.text(28, 85, "Wi-Fi Setup is closed", displayTime, true);
-    canvas.text(28, 131, "Hold the Home button for 3 seconds or unplug and plug back in to try again.", rangeFont, true);
+    canvas.text(28, 131, "Hold MENU for 3 seconds to try again.", rangeFont, true);
     return;
   }
-  canvas.text(266, 50, "Set up Fogland Wi-Fi", displayTime, true);
-  canvas.text(266, 89, "Scan the code with your iPhone Camera, then tap Join.", rangeFont, true);
-  canvas.text(266, 124, "Or open Settings > Wi-Fi and join:", rangeFont, true);
-  canvas.text(266, 158, ssid, condition, true);
-  canvas.text(266, 191, "Password: " + secret, condition, true);
-  canvas.text(266, 230, std::string("If setup doesn't open, go to http://") + address, rangeFont, true);
+  canvas.text(266, 43, notice ? notice : "Worrell Weather Station", displayTime, true);
+  canvas.text(266, 76, notice ? "Saved Wi-Fi unchanged. Retry on your phone or rescan." :
+              "Scan the code with your iPhone Camera, then tap Join.", rangeFont, true);
+  canvas.text(266, 105, std::string("No setup page? Open Safari: http://") + address, rangeFont, true);
+  canvas.text(266, 146, "Or open Settings > Wi-Fi and join:", rangeFont, true);
+  canvas.text(266, 180, ssid, condition, true);
+  canvas.text(266, 213, "Password: " + secret, condition, true);
+  canvas.text(266, 252, "Tap MENU to cancel setup.", rangeFont, true);
   constexpr int Scale = 6;
   for (int row = 0; row < qrSize; ++row)
     for (int col = 0; col < qrSize; ++col)

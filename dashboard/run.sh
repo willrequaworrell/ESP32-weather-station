@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
+if [[ "${1:-}" == screenshot ]]; then
+  shift
+  exec "${PYTHON:-python3}" dashboard/screenshot.py "$@"
+fi
 build="$root/.dashboard-build"
 mkdir -p "$build"
 chmod 700 "$build"
@@ -41,6 +45,8 @@ case "${1:-}" in
       dashboard/dashboard.cpp dashboard/tide.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
+      c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/screenshot.cpp -o "$build/screenshot-test"
+      PYTHONPATH=dashboard "$python" -B dashboard/tests/test_screenshot.py "$build/screenshot-test"
     else
       "$build/refresh-test" "$output/current.pbm" "$output/unavailable.pbm" "$output/snow.pbm" \
         "$output/evening.pbm" "$output/partial.pbm" "$output/summer.pbm" \
@@ -91,6 +97,10 @@ PY
     version=$(git rev-parse --short=12 HEAD)
     if [[ -n $(git status --porcelain -- dashboard) ]]; then version="$version-dev"; fi
     printf '#pragma once\n#define FIRMWARE_VERSION "%s"\n' "$version" > "$sketch/firmware_version.h"
+    if [[ "${2:-}" == --example-dev || "${2:-}" == --dev ]]; then
+      echo '#define DEVELOPMENT_SCREENSHOT' >> "$sketch/firmware_version.h"
+      cp dashboard/screenshot.h "$sketch/"
+    fi
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
     for file in EPD.cpp EPD.h EPD_Init.cpp EPD_Init.h EPDfont.h spi.cpp spi.h; do
@@ -117,5 +127,5 @@ PY
     "$cli" compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default \
       --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
     ;;
-  *) echo "Usage: $0 test|preview [--firmware]|build [--example|--example-dev|--dev]" >&2; exit 2 ;;
+  *) echo "Usage: $0 test|preview [--firmware]|build [--example|--example-dev|--dev]|screenshot DEVICE OUTPUT.png" >&2; exit 2 ;;
 esac

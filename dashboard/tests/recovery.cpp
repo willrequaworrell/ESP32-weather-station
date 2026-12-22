@@ -12,6 +12,21 @@ struct FakeIo {
 };
 
 int main() {
+  Startup startup;
+  assert(!startup.waiting(0, false, false));
+  startup.begin(100);
+  assert(startup.waiting(10100, true, false));
+  assert(startup.waiting(36100, true, false));
+  assert(!startup.waiting(40100, true, true));
+  assert(!startup.waiting(40200, true, false));
+  startup.begin(UINT32_MAX - 99);
+  assert(startup.waiting(59899, true, false));
+  assert(!startup.waiting(59900, true, false));
+  startup.begin(0);
+  assert(!startup.waiting(15000, false, false));
+  startup.begin(0);
+  assert(!startup.waiting(1, true, true));
+
   HomeRequests home;
   FakeIo stalled{0};
   assert(!withinDeadline(stalled, 10000, [&] {

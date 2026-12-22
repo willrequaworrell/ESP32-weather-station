@@ -2,6 +2,19 @@
 #include <cstdint>
 
 namespace coastal {
+class Startup {
+  static constexpr uint32_t ClockDeadlineMs = 60000;
+  uint32_t started = 0;
+  bool active = false;
+public:
+  void begin(uint32_t now) { started = now; active = true; }
+  bool pending() const { return active; }
+  bool waiting(uint32_t now, bool online, bool synced) {
+    active = active && online && !synced && uint32_t(now - started) < ClockDeadlineMs;
+    return active;
+  }
+};
+
 enum class Poll { Pending, Done, Failed };
 
 template<class Io, class Operation>

@@ -11,14 +11,33 @@ struct Credentials {
   }
 };
 
-enum class SetupState { Closed, Ready, Joining, JoinFailed, SaveFailed, Success, Expired };
+enum class SetupState { Closed, Ready, Joining, JoinFailed, SaveFailed, Success, Expired, Confirming, Canceled };
 
 class WifiSetup {
 public:
   bool startOnBoot(const Credentials& saved) const { return !saved.valid(); }
   SetupState state() const { return current; }
+  bool showingConfirmation() const {
+    return current == SetupState::Confirming || current == SetupState::Canceled;
+  }
   void open(unsigned now) { current = SetupState::Ready; activityAt = now; }
   void activity(unsigned now) { activityAt = now; }
+
+  template<class Radio>
+  void cancel(Radio& radio) {
+    if (current == SetupState::Confirming) return;
+    radio.cancel();
+    candidate = {};
+    current = SetupState::Closed;
+  }
+
+  template<class Radio>
+  void cancelFromPhone(Radio& radio) {
+    if (showingConfirmation()) return;
+    cancel(radio);
+    current = SetupState::Canceled;
+    confirmedAt = radio.now();
+  }
 
   template<class Radio>
   bool submit(Radio& radio, const Credentials& credentials) {
@@ -34,10 +53,13 @@ public:
 
   template<class Radio, class Store>
   void tick(Radio& radio, Store& store) {
+    if (showingConfirmation() && radio.now() - confirmedAt >= 5000U)
+      current = current == SetupState::Canceled ? SetupState::Closed : SetupState::Success;
     if (current == SetupState::Joining) {
-      if (radio.associated()) {
-        current = store.save(candidate) ? SetupState::Success : SetupState::SaveFailed;
-        if (current == SetupState::SaveFailed) radio.cancel();
+      if (radio.connectedNetwork() == candidate.ssid) {
+        current = store.save(candidate) ? SetupState::Confirming : SetupState::SaveFailed;
+        if (current == SetupState::Confirming) confirmedAt = radio.now();
+        else radio.cancel();
       } else if (radio.now() - attemptAt >= 15000U) {
         radio.cancel();
         current = SetupState::JoinFailed;
@@ -54,5 +76,6 @@ private:
   SetupState current = SetupState::Closed;
   unsigned activityAt = 0;
   unsigned attemptAt = 0;
+  unsigned confirmedAt = 0;
 };
 }

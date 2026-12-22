@@ -568,6 +568,19 @@ int main(int argc, char** argv) {
   auto frame = combined;
   Bitmap image;
   auto ink = [&](int x, int y) { return (image[(y * Width + x) / 8] & (128 >> (x % 8))) != 0; };
+  DiagnosticsRows diagnosticRows;
+  diagnosticRows.fill("Uptime 1 min");
+  renderDiagnostics(image, diagnosticRows);
+  auto hasContrast = [&](int left, int right, int top, int bottom) {
+    for (int y = top; y < bottom; ++y)
+      for (int x = left; x < right; ++x)
+        if (ink(x, y) != ink(left, top)) return true;
+    return false;
+  };
+  assert(hasContrast(0, Width / 2, 0, 37));
+  assert(hasContrast(Width / 2, Width, 0, 37));
+  for (size_t row = 0; row < diagnosticRows.size(); ++row)
+    assert(hasContrast(0, Width, 40 + 24 * row, 64 + 24 * row));
   for (double phase : {0., .125, .17, .25, .375, .5, .625, .75, .875, 1.}) {
     frame.moonPhase = phase;
     renderDashboard(image, frame, "Fixture");

@@ -22,6 +22,10 @@
 #include "https.h"
 #include "recovery.h"
 #include "diagnostics.h"
+#include "firmware_version.h"
+#ifdef DEVELOPMENT_SCREENSHOT
+#include "screenshot.h"
+#endif
 
 namespace {
 constexpr uint32_t PanelBudgetMs = 10000;
@@ -39,7 +43,6 @@ void EPD_READBUSY() {
 
 namespace {
 using namespace coastal;
-constexpr unsigned ClockTimeoutMs = 10000;
 constexpr size_t MaxBodyBytes = 4096;
 constexpr std::time_t EarliestValidTime = 1704067200;
 std::atomic<uint32_t> dashboardHeartbeat{0};
@@ -62,8 +65,7 @@ WifiStore wifiStore;
 SetupPortal portal;
 Credentials savedWifi;
 bool portalOpen = false;
-unsigned joinedAt = 0;
-bool waitingForAddress = false;
+SetupState displayedSetup = SetupState::Closed;
 constexpr int HomeButtonPin = 2;
 
 HomeRequests homeRequests;
@@ -158,12 +160,16 @@ DashboardRefresh refreshCycle(config::RefreshSeconds, &predictions);
 NetworkClock networkClock;
 OpenMeteoTransport transport(networkClock);
 Bitmap bitmap;
+#ifdef DEVELOPMENT_SCREENSHOT
+Screenshot* screenshot = nullptr;
+#endif
 Dashboard dashboard;
 uint8_t framebuffer[EPD_W * EPD_H / 8];
 unsigned long lastRefreshStart;
 bool timeConfigured = false;
 bool wasOnline = false;
 bool hadTime = false;
+Startup startup;
 
 constexpr uint32_t RecoveryMarker = 0x57415443;
 RTC_NOINIT_ATTR uint32_t recoveryMarker;
@@ -171,8 +177,6 @@ bool dashboardStarted = false;
 
 void connectAndSynchronize() {
   markDashboardProgress();
-  if (waitingForAddress && !radio.connected() && millis() - joinedAt < ClockTimeoutMs) return;
-  waitingForAddress = false;
   if (savedWifi.valid()) {
     const WifiNetwork networks[] = {{savedWifi.ssid.c_str(), savedWifi.password.c_str()}};
     wifi.connect(radio, networks);
@@ -183,9 +187,6 @@ void connectAndSynchronize() {
     networkClock.begin();
     timeConfigured = true;
   }
-  const auto start = millis();
-  std::time_t time;
-  while (!networkClock.now(time) && millis() - start < ClockTimeoutMs) delay(100);
 }
 
 void initializePanel() {
@@ -195,7 +196,12 @@ void initializePanel() {
   EPD_FastMode1Init();
 }
 
-void showBitmap() {
+void showBitmap(bool shareable) {
+#ifdef DEVELOPMENT_SCREENSHOT
+  if (!shareable && screenshot) screenshot->block();
+#else
+  (void)shareable;
+#endif
   markDashboardProgress();
   panelStarted = millis();
   try {
@@ -204,6 +210,9 @@ void showBitmap() {
     EPD_Display(framebuffer);
     EPD_FastUpdate();
     EPD_DeepSleep();
+#ifdef DEVELOPMENT_SCREENSHOT
+    if (shareable && screenshot) screenshot->displayed(bitmap);
+#endif
   } catch (const PanelTimeout&) {
     Serial.println("Panel busy deadline exceeded");
   }
@@ -221,18 +230,28 @@ void showPanel() {
     diagnostics.largestBlock = heap_caps_get_largest_free_block(InternalHeap);
     ++diagnostics.diagnosticsRefreshes;
     renderDiagnostics(bitmap, diagnostics.rows());
+  } else if (startup.pending()) {
+    renderLoading(bitmap, true);
   } else {
     ++diagnostics.dashboardRefreshes;
     renderDashboard(bitmap, dashboard, config::HomeLocation);
   }
-  showBitmap();
+  showBitmap(true);
 }
 
 void refreshPanel() {
   connectAndSynchronize();
   wasOnline = radio.connected();
   Serial.println(wasOnline ? "Wi-Fi connected" : "Wi-Fi offline");
+  if (startup.pending() && wasOnline) {
+    Serial.printf("Startup Wi-Fi ready at %lu ms\n", millis());
+    showPanel();
+    return;
+  }
+  startup = Startup{};
+  const auto fetchStart = millis();
   dashboard = refreshCycle.update(transport, networkClock, tides, wasOnline);
+  Serial.printf("Refresh took %lu ms\n", millis() - fetchStart);
   lastRefreshStart = millis();
   hadTime = dashboard.timeAvailable;
   diagnostics.weatherAt = refreshCycle.weatherLastUpdate();
@@ -256,15 +275,13 @@ void refreshPanel() {
 
 void showSetupClosed() {
   renderWifiSetup(bitmap, {}, {}, SetupPortal::Address, 0, nullptr, nullptr);
-  showBitmap();
+  showBitmap(false);
 }
 
-void startWifiSetup() {
-  portalOpen = portal.start();
-  if (!portalOpen) {
-    if (savedWifi.valid()) refreshPanel(); else showSetupClosed();
-    return;
-  }
+void showWifiSetup(SetupState state) {
+  displayedSetup = state;
+  const char* notice = state == SetupState::JoinFailed ? "Couldn't join Wi-Fi" :
+                       state == SetupState::SaveFailed ? "Couldn't save Wi-Fi" : nullptr;
   const String payload = "WIFI:T:WPA;S:" + portal.networkName() + ";P:" + portal.setupSecret() + ";;";
   constexpr uint8_t Version = 4;
   uint8_t modules[qrcode_getBufferSize(Version)];
@@ -273,20 +290,36 @@ void startWifiSetup() {
   renderWifiSetup(bitmap, portal.networkName().c_str(), portal.setupSecret().c_str(), SetupPortal::Address,
                   encoded ? qr.size : 0, &qr, [](void* code, int col, int row) {
                     return qrcode_getModule(static_cast<QRCode*>(code), col, row);
-                  });
-  showBitmap();
+                  }, notice);
+  showBitmap(false);
+}
+
+void startWifiSetup() {
+  startup = Startup{};
+#ifdef DEVELOPMENT_SCREENSHOT
+  if (screenshot) screenshot->block();
+#endif
+  portalOpen = portal.start();
+  if (portalOpen) showWifiSetup(SetupState::Ready);
+  else if (savedWifi.valid()) refreshPanel();
+  else showSetupClosed();
 }
 
 void dashboardTick() {
   const auto requested = homeRequests.take();
   if (portalOpen) {
-    const auto state = portal.poll(wifiStore);
-    if (state == SetupState::Success || state == SetupState::Expired) {
+    const auto state = portal.poll(wifiStore, requested == HomePress::Short);
+    if (state != displayedSetup) {
+      Serial.printf("Wi-Fi setup state: %u\n", static_cast<unsigned>(state));
+      if (state == SetupState::JoinFailed || state == SetupState::SaveFailed ||
+          (state == SetupState::Joining && displayedSetup != SetupState::Ready)) showWifiSetup(state);
+      displayedSetup = state;
+    }
+    if (state == SetupState::Success || state == SetupState::Expired || state == SetupState::Closed) {
       portalOpen = false;
       if (state == SetupState::Success) {
         savedWifi = wifiStore.load();
-        joinedAt = millis();
-        waitingForAddress = true;
+        startup.begin(millis());
       }
       wifi = WifiRetry{};
       if (savedWifi.valid()) refreshPanel(); else showSetupClosed();
@@ -304,6 +337,14 @@ void dashboardTick() {
     showPanel();
     return;
   }
+  if (startup.pending()) {
+    std::time_t instant;
+    const bool synced = networkClock.now(instant);
+    if (startup.waiting(millis(), radio.connected(), synced)) return;
+    Serial.printf("Startup clock %s at %lu ms\n", synced ? "ready" : "unavailable", millis());
+    refreshPanel();
+    return;
+  }
   if (!radio.connected()) {
     wasOnline = false;
     connectAndSynchronize();
@@ -311,7 +352,8 @@ void dashboardTick() {
   std::time_t instant;
   const auto elapsed = millis() - lastRefreshStart;
   if (elapsed >= refreshCycle.nextDisplaySeconds() * 1000UL ||
-      (!wasOnline && radio.connected() && elapsed >= 30000UL) || (!hadTime && networkClock.now(instant))) refreshPanel();
+      (hadTime && !wasOnline && radio.connected() && elapsed >= 30000UL) ||
+      (!hadTime && networkClock.now(instant))) refreshPanel();
 }
 
 void runDashboard(void*) {
@@ -325,7 +367,13 @@ void runDashboard(void*) {
   }
   markDashboardProgress();
   savedWifi = wifiStore.load();
-  if (WifiSetup{}.startOnBoot(savedWifi)) startWifiSetup(); else refreshPanel();
+  if (WifiSetup{}.startOnBoot(savedWifi)) startWifiSetup();
+  else {
+    renderLoading(bitmap, false);
+    startup.begin(millis());
+    showBitmap(true);
+    refreshPanel();
+  }
   for (;;) {
     markDashboardProgress();
     dashboardTick();
@@ -336,6 +384,11 @@ void runDashboard(void*) {
 
 void setup() {
   Serial.begin(115200);
+#ifdef DEVELOPMENT_SCREENSHOT
+  if (void* storage = ps_malloc(sizeof(Screenshot))) screenshot = new (storage) Screenshot;
+  else Serial.println("Screenshot storage unavailable");
+#endif
+  Serial.printf("Reset reason: %u\n", static_cast<unsigned>(esp_reset_reason()));
   esp_log_level_set("*", ESP_LOG_NONE);
   setenv("TZ", config::TimeZone, 1);
   tzset();
@@ -349,12 +402,16 @@ void setup() {
   WiFi.mode(WIFI_STA);
   if (esp_reset_reason() == ESP_RST_POWERON) recoveryMarker = 0;
   markDashboardProgress();
-  dashboardStarted = xTaskCreate(runDashboard, "dashboard", 16384, nullptr, 1, nullptr) == pdPASS;
+  dashboardStarted = xTaskCreatePinnedToCore(runDashboard, "dashboard", 16384, nullptr, 1,
+                                            nullptr, ARDUINO_RUNNING_CORE) == pdPASS;
   if (!dashboardStarted) Serial.println("Dashboard worker unavailable");
 }
 
 void loop() {
   if (!homeTimer) sampleHomeButton(nullptr);
+#ifdef DEVELOPMENT_SCREENSHOT
+  if (screenshot) screenshot->poll(Serial, millis());
+#endif
   if (dashboardStarted) {
     const auto heartbeat = dashboardHeartbeat.load();
     switch (watchdogAction(millis(), heartbeat, recoveryMarker == RecoveryMarker)) {
@@ -370,4 +427,5 @@ void loop() {
         break;
     }
   }
+  delay(10);
 }

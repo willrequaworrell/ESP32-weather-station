@@ -18,10 +18,12 @@ struct Store {
 struct Radio {
   unsigned time = 0;
   bool linked = false;
+  bool addressed = true;
+  std::string network;
   Credentials attempted;
   unsigned now() const { return time; }
-  void begin(const Credentials& value) { attempted = value; }
-  bool associated() const { return linked; }
+  void begin(const Credentials& value) { attempted = value; network = value.ssid; }
+  std::string connectedNetwork() const { return linked && addressed ? network : ""; }
   void cancel() { linked = false; }
 };
 
@@ -47,6 +49,15 @@ int main() {
   assert(store.load().ssid.empty());
   radio.linked = true;
   setup.tick(radio, store);
+  assert(setup.state() == SetupState::Confirming);
+  assert(store.load().ssid == "Home");
+  setup.cancel(radio);
+  assert(radio.linked && !setup.submit(radio, {"Other", "test-password"}));
+  radio.time += 4999;
+  setup.tick(radio, store);
+  assert(setup.state() == SetupState::Confirming);
+  ++radio.time;
+  setup.tick(radio, store);
   assert(setup.state() == SetupState::Success);
   WifiSetup reboot;
   assert(!reboot.startOnBoot(store.load()));
@@ -55,6 +66,12 @@ int main() {
   reboot.open(radio.now());
   assert(reboot.submit(radio, {"Other", "wrong-password"}));
   assert(!radio.linked && radio.attempted.ssid == "Other");
+  radio.linked = true;
+  radio.addressed = false;
+  reboot.tick(radio, store);
+  assert(store.load().ssid == "Home");
+  radio.addressed = true;
+  radio.network = "Home";
   radio.time += 14999;
   reboot.tick(radio, store);
   assert(reboot.state() == SetupState::Joining);
@@ -80,4 +97,23 @@ int main() {
   assert(!reboot.submit(radio, {"Other", "correct-password"}));
   assert(store.load().ssid == "Home");
   assert(WifiSetup{}.startOnBoot(Store{}.load()));
+  reboot.open(radio.now());
+  assert(reboot.submit(radio, {"Home", "incorrect"}));
+  radio.linked = true;
+  reboot.cancel(radio);
+  reboot.tick(radio, store);
+  assert(!radio.linked && reboot.state() == SetupState::Closed);
+  assert(store.load().password == "test-password");
+  reboot.open(radio.now());
+  assert(reboot.submit(radio, {"Other", "correct-password"}));
+  reboot.cancelFromPhone(radio);
+  radio.time += 4999;
+  reboot.tick(radio, store);
+  assert(reboot.state() == SetupState::Canceled);
+  assert(!reboot.submit(radio, {"Other", "correct-password"}));
+  reboot.cancelFromPhone(radio);
+  radio.time++;
+  reboot.tick(radio, store);
+  assert(reboot.state() == SetupState::Closed);
+  assert(store.load().ssid == "Home");
 }
