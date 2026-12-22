@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
+if [[ "${1:-}" == screenshot ]]; then
+  shift
+  exec "${PYTHON:-python3}" dashboard/screenshot.py "$@"
+fi
 build="$root/.dashboard-build"
 mkdir -p "$build"
 chmod 700 "$build"
@@ -21,8 +25,14 @@ clone_at https://github.com/bblanchon/ArduinoJson.git "$build/ArduinoJson" 733bc
 
 case "${1:-}" in
   test|preview)
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/recovery.cpp -o "$build/recovery-test"
+    "$build/recovery-test"
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/diagnostics.cpp dashboard/tests/diagnostics.cpp -o "$build/diagnostics-test"
+    "$build/diagnostics-test"
     c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/wifi.cpp -o "$build/wifi-test"
     "$build/wifi-test"
+    c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/setup.cpp -o "$build/setup-test"
+    "$build/setup-test"
     output="$build"
     if [[ "$1" == preview ]]; then
       case "${2:-}" in
@@ -35,6 +45,8 @@ case "${1:-}" in
       dashboard/dashboard.cpp dashboard/tide.cpp dashboard/render.cpp dashboard/tests/refresh.cpp -o "$build/refresh-test"
     if [[ "$1" == test ]]; then
       "$build/refresh-test"
+      c++ -std=c++11 -Wall -Wextra -Werror -I dashboard dashboard/tests/screenshot.cpp -o "$build/screenshot-test"
+      PYTHONPATH=dashboard "$python" -B dashboard/tests/test_screenshot.py "$build/screenshot-test"
     else
       "$build/refresh-test" "$output/current.pbm" "$output/unavailable.pbm" "$output/snow.pbm" \
         "$output/evening.pbm" "$output/partial.pbm" "$output/summer.pbm" \
@@ -66,6 +78,7 @@ PY
     fi
     clone_at https://github.com/Elecrow-RD/CrowPanel-ESP32-5.79-E-paper-HMI-Display-with-272-792.git \
       "$build/vendor" 453aa9ec9ccb94bc0c91c81c68eaeef851317aee
+    clone_at https://github.com/ricmoo/QRCode.git "$build/QRCode" eafbde494979abc2445c363cc2602230bcbe299c
     case "${2:-}" in
       --example) target="$build/example"; config=dashboard/config.example.h ;;
       --example-dev) target="$build/example-dev"; config=dashboard/config.example.h ;;
@@ -76,12 +89,24 @@ PY
     sketch="$target/dashboard"
     mkdir -p "$sketch"
     cp dashboard/tide.{h,cpp} dashboard/tide_graph.h "$sketch/"
-    cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/{saved_wifi,legacy_wifi_config}.h "$build/fonts.h" "$sketch/"
+    cp dashboard/dashboard.{ino,h,cpp} dashboard/render.{h,cpp} dashboard/saved_wifi.h \
+      dashboard/{wifi_setup,home_button}.h dashboard/{setup_portal,wifi_store}.{h,cpp} "$build/fonts.h" "$sketch/"
+    cp "$build/QRCode/src/"qrcode.{c,h} "$sketch/"
+    cp dashboard/https.{h,cpp} dashboard/recovery.h "$sketch/"
+    cp dashboard/diagnostics.{h,cpp} "$sketch/"
+    version=$(git rev-parse --short=12 HEAD)
+    if [[ -n $(git status --porcelain -- dashboard) ]]; then version="$version-dev"; fi
+    printf '#pragma once\n#define FIRMWARE_VERSION "%s"\n' "$version" > "$sketch/firmware_version.h"
+    if [[ "${2:-}" == --example-dev || "${2:-}" == --dev ]]; then
+      echo '#define DEVELOPMENT_SCREENSHOT' >> "$sketch/firmware_version.h"
+      cp dashboard/screenshot.h "$sketch/"
+    fi
     cp "$config" "$sketch/config.local.h"
     vendor="$build/vendor/example/arduino/Examples/5.79_Global_refresh"
     for file in EPD.cpp EPD.h EPD_Init.cpp EPD_Init.h EPDfont.h spi.cpp spi.h; do
       cp "$vendor/$file" "$sketch/"
     done
+    patch -s "$sketch/EPD_Init.cpp" < dashboard/panel-busy.patch
     curl -fsSL https://letsencrypt.org/certs/isrgrootx1.pem -o "$build/root-x1.pem"
     curl -fsSL https://letsencrypt.org/certs/isrg-root-x2.pem -o "$build/root-x2.pem"
     curl -fsSL https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem -o "$build/tide.pem"
@@ -102,5 +127,5 @@ PY
     "$cli" compile --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB,PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default \
       --library "$build/ArduinoJson" --build-path "$target/compile" --output-dir "$target/firmware" "$sketch"
     ;;
-  *) echo "Usage: $0 test|preview [--firmware]|build [--example|--example-dev|--dev]" >&2; exit 2 ;;
+  *) echo "Usage: $0 test|preview [--firmware]|build [--example|--example-dev|--dev]|screenshot DEVICE OUTPUT.png" >&2; exit 2 ;;
 esac

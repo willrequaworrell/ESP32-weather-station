@@ -1,4 +1,5 @@
 #include "dashboard.h"
+#include "recovery.h"
 #include "render.h"
 #include <cassert>
 #include <cstdlib>
@@ -10,11 +11,30 @@ struct FixtureTransport : WeatherTransport {
   std::string body = R"({"current_units":{"temperature_2m":"°F","weather_code":"wmo code","is_day":""},"current":{"temperature_2m":37.8,"weather_code":2,"is_day":1}})";
   bool available = true;
   bool fetch(std::string& result) override { result = body; return available; }
+  void stamp(std::time_t instant) {
+    const auto units = body.find("\"current_units\":{");
+    const auto values = body.find("\"current\":{");
+    if (units == std::string::npos || values == std::string::npos) return;
+    body.insert(values + sizeof("\"current\":{") - 1, "\"time\":" + std::to_string(instant) + ",");
+    body.insert(units + sizeof("\"current_units\":{") - 1, "\"time\":\"unixtime\",");
+  }
 };
 struct FixtureClock : Clock {
   bool available = true;
   std::time_t instant = 1796829300;
   bool now(std::time_t& result) override { result = instant; return available; }
+};
+
+struct SimulatedResponse {
+  uint32_t tick = 0;
+  uint32_t now() const { return tick; }
+  void wait() { tick += 10; }
+  bool receive(uint32_t readyAt) {
+    const auto start = tick;
+    return withinDeadline(*this, 100, [&] {
+      return tick - start >= readyAt ? Poll::Done : Poll::Pending;
+    });
+  }
 };
 
 void preview(const char* path, const Dashboard& dashboard) {
@@ -49,10 +69,15 @@ struct FixtureTides : TideTransport {
   }
 };
 
-Dashboard refresh(WeatherTransport& transport, Clock& clock, TideTransport* tides = nullptr) {
+Dashboard refresh(FixtureTransport& transport, Clock& clock, TideTransport* tides = nullptr) {
   FixtureTides unavailable;
   unavailable.fail = "interval";
-  return DashboardRefresh(300).update(transport, clock, tides ? *tides : unavailable, true);
+  const auto originalBody = transport.body;
+  std::time_t instant;
+  if (clock.now(instant)) transport.stamp(instant);
+  auto result = DashboardRefresh(300).update(transport, clock, tides ? *tides : unavailable, true);
+  transport.body = originalBody;
+  return result;
 }
 
 int main(int argc, char** argv) {
@@ -66,6 +91,21 @@ int main(int argc, char** argv) {
   const auto rising = refresh(transport, tideClock, &tides);
   assert(rising.tide.status == TideStatus::Rising);
   assert(rising.tide.nextHigh == "1:00 AM EDT" && rising.tide.nextLow == "5:44 AM");
+  struct StalledWeather : FixtureTransport {
+    SimulatedResponse response;
+    bool fetch(std::string& result) override {
+      return response.receive(200) && FixtureTransport::fetch(result);
+    }
+  } stalledWeather;
+  struct SlowTides : FixtureTides {
+    SimulatedResponse response;
+    bool fetch(const std::string& url, std::string& body) override {
+      return response.receive(80) && FixtureTides::fetch(url, body);
+    }
+  } slowTides;
+  const auto weatherStalled = refresh(stalledWeather, tideClock, &slowTides);
+  assert(!weatherStalled.weatherAvailable && weatherStalled.tide.status == TideStatus::Rising);
+  assert(stalledWeather.response.tick == 100 && slowTides.response.tick == 160);
   tideClock.instant -= 60;
   const auto crossing = refresh(transport, tideClock, &tides);
   assert(crossing.tide.nextHigh == "Sun 1:00 AM EDT");
@@ -103,7 +143,7 @@ int main(int argc, char** argv) {
   tideClock.available = false;
   assert(refresh(transport, tideClock, &tides).tide.status == TideStatus::Unavailable);
   std::cout << "Refresh handles tide turns, midnight, both DST changes and independent outages\n";
-  assert(refresh(transport, clock).comingHours.front().localTime.empty());
+  assert(!refresh(transport, clock).comingHours.front().temperatureAvailable);
   const auto currentJsonOpen = transport.body.substr(0, transport.body.size() - 1);
   auto forecast = [&](const std::string& times, const std::string& daylight) {
     return currentJsonOpen + R"(,"hourly_units":{"temperature_2m":"°F","time":"unixtime"},
@@ -132,12 +172,14 @@ int main(int argc, char** argv) {
   clock.instant = 1796829300;
   transport.body.replace(transport.body.find("41.7"), 4, "null");
   const auto partialForecast = refresh(transport, clock);
-  assert(partialForecast.weatherAvailable && partialForecast.comingHours[0].icon == Icon::Unavailable);
+  assert(partialForecast.weatherAvailable && !partialForecast.comingHours[0].temperatureAvailable &&
+         partialForecast.comingHours[0].icon != Icon::Unavailable);
   assert(partialForecast.comingHours[1].fahrenheit == 40);
   transport.body = morningBody;
   transport.body.replace(transport.body.rfind("°F"), 3, "°C");
   const auto wrongUnits = refresh(transport, clock);
-  assert(wrongUnits.weatherAvailable && wrongUnits.comingHours.front().localTime.empty());
+  assert(wrongUnits.weatherAvailable && !wrongUnits.comingHours.front().temperatureAvailable &&
+         wrongUnits.comingHours.front().icon != Icon::Unavailable);
   transport.body = morningBody;
   transport.body.replace(transport.body.find("1796835600"), 10, "null");
   assert(refresh(transport, clock).comingHours.front().icon == Icon::Unavailable);
@@ -287,13 +329,13 @@ int main(int argc, char** argv) {
   const auto snow = refresh(transport, clock);
   assert(snow.weatherAvailable && snow.fahrenheit == -5 && snow.condition == "Snow");
   transport.body = R"({"current_units":{"temperature_2m":"°F"},"current":{"temperature_2m":0,"weather_code":999,"is_day":1}})";
-  assert(!refresh(transport, clock).weatherAvailable);
+  assert(refresh(transport, clock).weatherAvailable && refresh(transport, clock).condition.empty());
   std::cout << "Refresh recovers and maps supported weather codes only\n";
 
   transport.body = R"({"current_units":{"temperature_2m":"°C"},"current":{"temperature_2m":20,"weather_code":0,"is_day":1}})";
   assert(!refresh(transport, clock).weatherAvailable);
   transport.body = R"({"current_units":{"temperature_2m":"°F"},"current":{"temperature_2m":20,"weather_code":0}})";
-  assert(!refresh(transport, clock).weatherAvailable);
+  assert(refresh(transport, clock).condition == "Clear" && refresh(transport, clock).icon == Icon::Unavailable);
   transport.body = R"({"current_units":{"temperature_2m":"°F"},"current":{"temperature_2m":20,"weather_code":0,"is_day":0}})";
   assert(refresh(transport, clock).icon == Icon::Moon);
   clock.available = false;
@@ -311,6 +353,69 @@ int main(int argc, char** argv) {
 
   tideClock.available = true;
   tideClock.instant = 1793546100;
+  {
+    DashboardRefresh freshness(300);
+    transport.body = R"({"current_units":{"time":"unixtime","temperature_2m":"°F"},
+      "current":{"time":1793544300,"temperature_2m":51,"weather_code":2,"is_day":1}})";
+    --tideClock.instant;
+    const auto fresh = freshness.update(transport, tideClock, tides, true);
+    assert(fresh.weatherAvailable && !fresh.weatherDelayed);
+    assert(freshness.weatherLastUpdate() == 0);
+    assert(freshness.nextDisplaySeconds() == 1);
+    ++tideClock.instant;
+    const auto delayed = freshness.update(transport, tideClock, tides, true);
+    assert(delayed.weatherAvailable && delayed.weatherDelayed);
+    tideClock.instant += 1799;
+    const auto repeated = freshness.update(transport, tideClock, tides, true);
+    assert(repeated.weatherAvailable && repeated.weatherDelayed && repeated.localDateTime != fresh.localDateTime);
+    ++tideClock.instant;
+    const auto expiredReport = freshness.update(transport, tideClock, tides, true);
+    assert(!expiredReport.weatherAvailable && expiredReport.weatherExpired && expiredReport.condition.empty());
+    tideClock.instant -= 1800;
+  }
+  {
+    DashboardRefresh partial(300);
+    const auto start = tideClock.instant;
+    transport = FixtureTransport{};
+    transport.stamp(start);
+    assert(partial.update(transport, tideClock, tides, true).weatherAvailable);
+    tideClock.instant += 1800;
+    transport.body = R"({"current_units":{"time":"unixtime","temperature_2m":"°F"},
+      "current":{"time":1793547900,"temperature_2m":null,"weather_code":0,"is_day":1}})";
+    const auto mixed = partial.update(transport, tideClock, tides, true);
+    assert(mixed.weatherAvailable && mixed.weatherDelayed && mixed.condition != "");
+    tideClock.instant += 1800;
+    const auto expired = partial.update(transport, tideClock, tides, false);
+    assert(!expired.weatherAvailable && !expired.condition.empty());
+    tideClock.available = false;
+    const auto lost = partial.update(transport, tideClock, tides, true);
+    assert(!lost.timeAvailable && lost.condition.empty() && !lost.tide.now);
+    tideClock.available = true;
+    tideClock.instant = start - 1;
+    assert(!DashboardRefresh(300).update(transport, tideClock, tides, true).hasWeather());
+    assert(!partial.update(transport, tideClock, tides, true).hasWeather());
+    tideClock.instant = start + 7200;
+    assert(!partial.update(transport, tideClock, tides, false).hasWeather());
+    transport.body = R"({"current_units":{"time":"unixtime","temperature_2m":"°F"},
+      "current":{"time":"1793553300","temperature_2m":51,"weather_code":2,"is_day":1}})";
+    assert(!DashboardRefresh(300).update(transport, tideClock, tides, true).hasWeather());
+    tideClock.instant = start;
+  }
+  {
+    DashboardRefresh midnight(300);
+    transport.body = R"({"daily_units":{"time":"unixtime","temperature_2m_max":"°F",
+      "temperature_2m_min":"°F","moon_phase":"fraction","sunrise":"unixtime","sunset":"unixtime"},
+      "daily":{"time":[1793505600,1793595600],"temperature_2m_max":[56,48],"temperature_2m_min":[42,39],
+      "moon_phase":[0.17,0.25],"sunrise":[1793531820,1793618220],"sunset":[1793569260,1793655660]}})";
+    tideClock.instant = 1793595599;
+    const auto before = midnight.update(transport, tideClock, tides, true);
+    assert(before.highF == "56" && before.moonPhase > .169 && before.moonPhase < .171);
+    ++tideClock.instant;
+    const auto after = midnight.update(transport, tideClock, tides, false);
+    assert(after.highF == "48" && after.lowF == "39" && after.moonPhase == 0.25);
+    assert(!after.sunrise.empty() && !after.sunset.empty());
+    tideClock.instant = 1793546100;
+  }
   transport.body = R"({
     "current_units":{"temperature_2m":"°F","wind_speed_10m":"mp/h","wind_direction_10m":"°"},
     "current":{"temperature_2m":51,"weather_code":2,"is_day":1,"wind_speed_10m":13,"wind_direction_10m":315},
@@ -322,6 +427,7 @@ int main(int argc, char** argv) {
     "hourly":{"time":[1793552400,1793563200,1793574000,1793584800],"temperature_2m":[55,56,50,46],
               "weather_code":[2,0,3,0],"is_day":[1,1,0,0]}})";
   const auto combined = refresh(transport, tideClock, &tides);
+  transport.stamp(tideClock.instant);
   assert(combined.weatherAvailable && combined.highF == "56" && combined.windFrom == "NW");
   assert(combined.sunrise == "6:17 AM" && combined.uvPeak == "3 · Moderate");
   assert(combined.comingHours.back().fahrenheit == 46 && combined.tide.nextHigh == "12:35 PM");
@@ -331,13 +437,13 @@ int main(int argc, char** argv) {
   transport.available = false;
   tideClock.instant += 300;
   const auto timeout = station.update(transport, tideClock, tides, true);
-  assert(timeout.weatherAvailable && timeout.fahrenheit == 51 && timeout.weatherStale);
+  assert(timeout.weatherAvailable && timeout.fahrenheit == 51 && !timeout.weatherDelayed);
   assert(timeout.localDateTime == first.localDateTime && timeout.tide.now == tideClock.instant);
   transport.available = true;
   tides.corrupt = "truncated";
   tideClock.instant += 6 * 3600;
   const auto tideFailure = station.update(transport, tideClock, tides, true);
-  assert(!tideFailure.weatherStale && tideFailure.tideStale);
+  assert(!tideFailure.weatherDelayed && tideFailure.tideStale);
   assert(tideFailure.tide.now == tideClock.instant && tideFailure.tide.nextHigh != first.tide.nextHigh);
   tides.corrupt.clear();
   tideClock.instant += 300;
@@ -350,12 +456,12 @@ int main(int argc, char** argv) {
   assert(outage.update(transport, tideClock, tides, true).weatherAvailable);
   tideClock.instant += 7200;
   const auto expired = outage.update(transport, tideClock, tides, false);
-  assert(!expired.weatherAvailable && expired.windFrom.empty() && expired.weatherStale);
+  assert(!expired.weatherAvailable && expired.windFrom.empty() && expired.weatherExpired);
   assert(expired.comingHours.front().fahrenheit == 56 && expired.highF == "56");
   tideClock.instant += 12 * 3600;
   const auto nextDay = outage.update(transport, tideClock, tides, false);
   assert(nextDay.highF.empty() && nextDay.sunset.empty() && !nextDay.comingHours.front().temperatureAvailable);
-  assert(!nextDay.weatherStale && nextDay.tide.status == TideStatus::Unavailable);
+  assert(!nextDay.weatherDelayed && nextDay.tide.status == TideStatus::Unavailable);
 
   DashboardRefresh retry(300);
   tideClock.instant = 1793546100;
@@ -364,15 +470,15 @@ int main(int argc, char** argv) {
   transport.body = FixtureTransport{}.body;
   tideClock.instant += 300;
   const auto incomplete = retry.update(transport, tideClock, tides, true);
-  assert(incomplete.weatherStale && incomplete.highF == "56");
+  assert(!incomplete.weatherDelayed && incomplete.highF == "56");
   transport.body = "{";
   tideClock.instant += 300;
-  assert(retry.update(transport, tideClock, tides, true).weatherStale);
+  assert(!retry.update(transport, tideClock, tides, true).weatherDelayed);
   transport.body = valid;
   tideClock.instant += 300;
-  assert(retry.update(transport, tideClock, tides, true).weatherStale);
+  assert(!retry.update(transport, tideClock, tides, true).weatherDelayed);
   tideClock.instant += 300;
-  assert(!retry.update(transport, tideClock, tides, true).weatherStale);
+  assert(!retry.update(transport, tideClock, tides, true).weatherDelayed);
 
   tideClock.instant = 1793546100;
   DashboardRefresh reverse(300);
@@ -382,14 +488,14 @@ int main(int argc, char** argv) {
   transport.available = false;
   tideClock.instant += 300;
   const auto both = reverse.update(transport, tideClock, tides, true);
-  assert(both.weatherStale && !both.tide.now);
+  assert(!both.weatherDelayed && !both.tide.now);
   tides.fail.clear();
   tideClock.instant += 600;
   const auto tideBack = reverse.update(transport, tideClock, tides, true);
-  assert(tideBack.weatherStale && tideBack.tide.now);
+  assert(!tideBack.weatherDelayed && tideBack.tide.now);
   transport.available = true;
   tideClock.instant += 600;
-  assert(!reverse.update(transport, tideClock, tides, true).weatherStale);
+  assert(!reverse.update(transport, tideClock, tides, true).weatherDelayed);
 
   DashboardRefresh backoff(300);
   tideClock.instant = 1793546100;
@@ -402,9 +508,12 @@ int main(int argc, char** argv) {
     ++tideClock.instant;
   }
   assert(!backoff.update(transport, tideClock, tides, false).weatherAvailable);
+  transport.body = FixtureTransport{}.body;
+  transport.stamp(tideClock.instant);
   assert(backoff.update(transport, tideClock, tides, true).weatherAvailable);
 
   tideClock.instant = 1793546100;
+  transport.body = valid;
   transport.body.replace(valid.find(":51,"), 3, ":null");
   const auto startup = DashboardRefresh(300).update(transport, tideClock, tides, true);
   assert(!startup.weatherAvailable && startup.weatherPartial && startup.highF == "56" && startup.windFrom == "NW");
@@ -418,7 +527,7 @@ int main(int argc, char** argv) {
   assert(custom.nextDisplaySeconds() == 122);
   tideClock.instant += 122;
   transport.available = false;
-  assert(custom.update(transport, tideClock, tides, true).weatherStale);
+  assert(!custom.update(transport, tideClock, tides, true).weatherDelayed);
   assert(custom.weatherRetrySeconds() == 300);
   transport.available = true;
 
@@ -445,7 +554,7 @@ int main(int argc, char** argv) {
 
   Bitmap normal, degraded;
   renderDashboard(normal, first, "Fixture");
-  renderDashboard(degraded, timeout, "Fixture");
+  renderDashboard(degraded, expired, "Fixture");
   bool warning = false;
   for (int row = 0; row < 26; ++row) {
     for (int column = 36; column < 63; ++column) {
@@ -459,6 +568,19 @@ int main(int argc, char** argv) {
   auto frame = combined;
   Bitmap image;
   auto ink = [&](int x, int y) { return (image[(y * Width + x) / 8] & (128 >> (x % 8))) != 0; };
+  DiagnosticsRows diagnosticRows;
+  diagnosticRows.fill("Uptime 1 min");
+  renderDiagnostics(image, diagnosticRows);
+  auto hasContrast = [&](int left, int right, int top, int bottom) {
+    for (int y = top; y < bottom; ++y)
+      for (int x = left; x < right; ++x)
+        if (ink(x, y) != ink(left, top)) return true;
+    return false;
+  };
+  assert(hasContrast(0, Width / 2, 0, 37));
+  assert(hasContrast(Width / 2, Width, 0, 37));
+  for (size_t row = 0; row < diagnosticRows.size(); ++row)
+    assert(hasContrast(0, Width, 40 + 24 * row, 64 + 24 * row));
   for (double phase : {0., .125, .17, .25, .375, .5, .625, .75, .875, 1.}) {
     frame.moonPhase = phase;
     renderDashboard(image, frame, "Fixture");
@@ -493,7 +615,7 @@ int main(int argc, char** argv) {
     preview(argv[7], rising);
     preview(argv[8], falling);
     preview(argv[9], crossing);
-    preview(argv[10], timeout);
+    preview(argv[10], expired);
     preview(argv[11], tideFailure);
     preview(argv[12], expired);
     preview(argv[13], Dashboard{});

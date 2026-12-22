@@ -3,6 +3,7 @@
 #include <array>
 #include <string>
 #include <ctime>
+#include <map>
 
 namespace coastal {
 enum class Icon { Unavailable, Sun, Moon, PartlyCloudy, Cloud, Fog, Rain, Snow, Thunder, PartlyCloudyNight };
@@ -23,7 +24,8 @@ struct ForecastSlot {
 struct Dashboard {
   TidePredictions tide;
   bool weatherAvailable = false;
-  bool weatherStale = false;
+  bool weatherDelayed = false;
+  bool weatherExpired = false;
   bool tideStale = false;
   bool weatherPartial = false;
   int fahrenheit = 0;
@@ -52,10 +54,13 @@ public:
   explicit DashboardRefresh(unsigned seconds, TideStorage* store = nullptr) : cadence(seconds), storage(store) {}
   Dashboard update(WeatherTransport&, Clock&, TideTransport&, bool online);
   unsigned nextDisplaySeconds() const;
+  std::time_t weatherLastUpdate() const { return weatherSuccessAt; }
   unsigned weatherRetrySeconds() const { return weatherRetry.remaining(lastClock); }
   unsigned tideRetrySeconds() const { return tideRetry.remaining(lastClock); }
+  std::time_t tideLastUpdate() const { return tideAt; }
 private:
-  void updateWeather(WeatherTransport&, std::time_t now);
+  void updateWeather(WeatherTransport&, Clock&, std::time_t now);
+  Dashboard projectWeather(std::time_t now) const;
   void updateTides(TideTransport&, std::time_t now);
   struct Retry {
     static constexpr int Initial = 300;
@@ -67,8 +72,20 @@ private:
   std::time_t lastClock = 0;
   unsigned cadence;
   TideStorage* storage;
-  std::string weather;
+  template<class Value> struct ReportField {
+    Value value{};
+    std::time_t reported = 0;
+    void accept(Value next, std::time_t stamp) {
+      if (stamp >= reported) { value = std::move(next); reported = stamp; }
+    }
+  };
+  ReportField<int> temperature;
+  ReportField<std::string> conditions, windSpeed, windDirection;
+  ReportField<Icon> currentIcon;
+  std::map<std::time_t, ForecastSlot> hourly;
+  std::map<std::string, Dashboard> daily;
   std::time_t weatherAt = 0;
+  std::time_t weatherSuccessAt = 0;
   TideWindow window;
   std::time_t tideAt = 0;
 };

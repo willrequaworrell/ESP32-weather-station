@@ -107,7 +107,7 @@ public:
 
   void forecastSlot(const ForecastSlot& slot, int center) {
     text(center - textWidth(slot.localTime, small) / 2, 226, slot.localTime, small, true);
-    if (!slot.temperatureAvailable) {
+    if (!slot.temperatureAvailable && slot.icon == Icon::Unavailable) {
       text(center - textWidth("Unavailable", small) / 2, 250, "Unavailable", small, true);
       return;
     }
@@ -119,7 +119,7 @@ public:
       weatherIcon(slot.icon, 0, 0);
       transform = nullptr;
     }
-    const auto degrees = std::to_string(slot.fahrenheit) + "°";
+    const auto degrees = slot.temperatureAvailable ? std::to_string(slot.fahrenheit) + "°" : "--";
     const auto& font = textWidth(degrees, condition) <= 48 ? condition : heading;
     text(center + 19 - textWidth(degrees, font) / 2, 251, degrees, font, true);
   }
@@ -204,6 +204,16 @@ public:
 #include "tide_graph.h"
 }
 
+void renderDiagnostics(Bitmap& bitmap, const DiagnosticsRows& rows) {
+  Canvas canvas(bitmap);
+  canvas.rectangle(0, 0, Width, 37, true);
+  canvas.text(16, 25, "Station diagnostics", heading, false);
+  const std::string back = "Tap MENU to return";
+  canvas.text(Width - 16 - Canvas::textWidth(back, heading), 25, back, heading, false);
+  for (size_t index = 0; index < rows.size(); ++index)
+    canvas.text(16, 60 + 24 * index, rows[index], heading, true, Width - 32);
+}
+
 void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::string& homeLocation) {
   Canvas canvas(bitmap);
   std::string freshness;
@@ -231,11 +241,11 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
     const int left = temperatureCenter - (width + Canvas::textWidth("°F", displayTime)) / 2;
     canvas.text(left, 105, digits, style.font, false);
     canvas.text(left + width, style.unitBaseline, "°F", displayTime, false);
-    canvas.weatherIcon(dashboard.icon, conditionCenter, 79);
-    canvas.centeredCaption(conditionCenter, dashboard.condition, 119, condition, heading);
   } else {
-    canvas.text(24, 97, "Weather unavailable", condition, false, 247);
+    canvas.centeredCaption(temperatureCenter, "--", 97, condition, heading);
   }
+  canvas.weatherIcon(dashboard.icon, conditionCenter, 79);
+  canvas.centeredCaption(conditionCenter, readingOrDash(dashboard.condition), 119, condition, heading);
   const auto extreme = [](const std::string& value) { return value.empty() ? "--" : value + "°"; };
   const auto range = "H " + extreme(dashboard.highF) + "   L " + extreme(dashboard.lowF);
   canvas.centeredCaption(temperatureCenter, range, 120, rangeFont, small);
@@ -269,5 +279,36 @@ void renderDashboard(Bitmap& bitmap, const Dashboard& dashboard, const std::stri
   centered(496, labelY + 32, readingOrDash(dashboard.sunrise), daylightTime);
   centered(630, labelY + 32, readingOrDash(dashboard.sunset), daylightTime);
   canvas.moon(743, 246, dashboard.moonPhase);
+}
+
+void renderLoading(Bitmap& bitmap, bool connected) {
+  Canvas canvas(bitmap);
+  const char* title = connected ? "Wi-Fi connected" : "Worrell Weather Station";
+  const char* message = connected ? "Loading weather and tides..." : "Connecting to Wi-Fi...";
+  canvas.text((Width - Canvas::textWidth(title, displayTime)) / 2, 125, title, displayTime, true);
+  canvas.text((Width - Canvas::textWidth(message, condition)) / 2, 166, message, condition, true);
+}
+
+void renderWifiSetup(Bitmap& bitmap, const std::string& ssid, const std::string& secret,
+                     const char* address, int qrSize, void* qr,
+                     bool (*qrBlack)(void*, int, int), const char* notice) {
+  Canvas canvas(bitmap);
+  if (ssid.empty()) {
+    canvas.text(28, 85, "Wi-Fi Setup is closed", displayTime, true);
+    canvas.text(28, 131, "Hold MENU for 3 seconds to try again.", rangeFont, true);
+    return;
+  }
+  canvas.text(266, 43, notice ? notice : "Worrell Weather Station", displayTime, true);
+  canvas.text(266, 76, notice ? "Saved Wi-Fi unchanged. Retry on your phone or rescan." :
+              "Scan the code with your iPhone Camera, then tap Join.", rangeFont, true);
+  canvas.text(266, 105, std::string("No setup page? Open Safari: http://") + address, rangeFont, true);
+  canvas.text(266, 146, "Or open Settings > Wi-Fi and join:", rangeFont, true);
+  canvas.text(266, 180, ssid, condition, true);
+  canvas.text(266, 213, "Password: " + secret, condition, true);
+  canvas.text(266, 252, "Tap MENU to cancel setup.", rangeFont, true);
+  constexpr int Scale = 6;
+  for (int row = 0; row < qrSize; ++row)
+    for (int col = 0; col < qrSize; ++col)
+      if (qrBlack(qr, col, row)) canvas.rectangle(28 + col * Scale, 32 + row * Scale, Scale, Scale, true);
 }
 }
